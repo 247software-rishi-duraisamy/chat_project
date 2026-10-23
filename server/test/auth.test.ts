@@ -1,0 +1,206 @@
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { ACCESS_COOKIE, REFRESH_COOKIE } from '../src/auth/cookies.js';
+import { createTestApp, testSecrets } from './support/testApp.js';
+
+const alice = { email: 'Alice@Example.com', password: 'correct-horse', displayName: 'Alice' };
+
+function cookieNamed(res: request.Response, name: string): string | undefined {
+  const header = res.headers['set-cookie'] as unknown as string[] | undefined;
+  return header?.find((c) => c.startsWith(`${name}=`));
+}
+
+/** The value of a cookie from a Set-Cookie header. */
+function cookieValue(res: request.Response, name: string): string {
+  const cookie = cookieNamed(res, name);
+  if (!cookie) throw new Error(`no ${name} cookie`);
+  return cookie.slice(name.length + 1).split(';')[0]!;
+}
+
+describe('POST /api/auth/register', () => {
+  it('creates the user, returns it without the password and sets httpOnly cookies', async () => {
+    const { app } = createTestApp();
+    const res = await request(app).post('/api/auth/register').send(alice);
+
+    expect(res.status).toBe(201);
+    expect(res.body.user).toMatchObject({ email: 'alice@example.com', displayName: 'Alice' });
+    expect(res.body.user.id).toEqual(expect.any(String));
+    expect(JSON.stringify(res.body)).not.toContain('password');
+    expect(cookieNamed(res, ACCESS_COOKIE)).toMatch(/HttpOnly/i);
+    expect(cookieNamed(res, REFRESH_COOKIE)).toMatch(/HttpOnly/i);
+    expect(cookieNamed(res, REFRESH_COOKIE)).toMatch(/Path=\/api\/auth/);
+  });
+
+  it('stores a bcrypt hash, not the plain password', async () => {
+    const { app, store } = createTestApp();
+    await request(app).post('/api/auth/register').send(alice);
+
+    const [user] = store.users;
+    expect(user!.passwordHash).not.toBe(alice.password);
+    expect(await bcrypt.compare(alice.password, user!.passwordHash)).toBe(true);
+  });
+
+  it('returns 409 when the email is already registered, in any letter case', async () => {
+    const { app } = createTestApp();
+    await request(app).post('/api/auth/register').send(alice);
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ ...alice, email: 'ALICE@example.com' });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/already/i);
+  });
+
+  it('returns 400 with field messages for invalid input', async () => {
+    const { app } = createTestApp();
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: 'not-an-email', password: 'short', displayName: '  ' });
+
+    expect(res.status).toBe(400);
+    expect(Object.keys(res.body.fields).sort()).toEqual(['displayName', 'email', 'password']);
+  });
+
+  it('rejects a password longer than 72 bytes, because bcrypt ignores the rest', async () => {
+    const { app } = createTestApp();
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ ...alice, password: 'é'.repeat(40) });
+
+    expect(res.status).toBe(400);
+    expect(res.body.fields).toHaveProperty('password');
+  });
+});
+
+describe('POST /api/auth/login', () => {
+  it('logs in with the correct password and email in any letter case', async () => {
+    const { app } = createTestApp();
+    await request(app).post('/api/auth/register').send(alice);
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'alice@EXAMPLE.com', password: alice.password });
+
+    expect(res.status).toBe(200);
+    expect(res.body.user.email).toBe('alice@example.com');
+    expect(cookieNamed(res, ACCESS_COOKIE)).toBeDefined();
+  });
+
+  it('returns the same 401 for a wrong password and an unknown email', async () => {
+    const { app } = createTestApp();
+    await request(app).post('/api/auth/register').send(alice);
+    const wrongPassword = await request(app)
+      .post('/api/auth/login')
+      .send({ email: alice.email, password: 'wrong-password' });
+    const unknownEmail = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'bob@example.com', password: alice.password });
+
+    expect(wrongPassword.status).toBe(401);
+    expect(unknownEmail.status).toBe(401);
+    expect(wrongPassword.body).toEqual(unknownEmail.body);
+    expect(cookieNamed(wrongPassword, ACCESS_COOKIE)).toBeUndefined();
+  });
+});
+
+describe('GET /api/auth/me', () => {
+  it('returns 401 without an access token', async () => {
+    const { app } = createTestApp();
+    const res = await request(app).get('/api/auth/me');
+    expect(res.status).toBe(401);
+  });
+
+  it('returns the current user with a valid access token', async () => {
+    const { app } = createTestApp();
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(alice);
+    const res = await agent.get('/api/auth/me');
+
+    expect(res.status).toBe(200);
+    expect(res.body.user.displayName).toBe('Alice');
+  });
+
+  it('returns 401 for an expired access token', async () => {
+    const { app, store } = createTestApp();
+    await request(app).post('/api/auth/register').send(alice);
+    const expired = jwt.sign(
+      { sub: store.users[0]!.id, exp: Math.floor(Date.now() / 1000) - 10 },
+      testSecrets.accessSecret,
+    );
+    const res = await request(app).get('/api/auth/me').set('Cookie', `${ACCESS_COOKIE}=${expired}`);
+
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 401 when a refresh token is sent as the access token', async () => {
+    const { app } = createTestApp();
+    const register = await request(app).post('/api/auth/register').send(alice);
+    const refresh = cookieValue(register, REFRESH_COOKIE);
+    const res = await request(app).get('/api/auth/me').set('Cookie', `${ACCESS_COOKIE}=${refresh}`);
+
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('POST /api/auth/refresh', () => {
+  it('issues new tokens for a valid refresh token', async () => {
+    const { app } = createTestApp();
+    const agent = request.agent(app);
+    const register = await agent.post('/api/auth/register').send(alice);
+    const res = await agent.post('/api/auth/refresh');
+
+    expect(res.status).toBe(200);
+    expect(res.body.user.email).toBe('alice@example.com');
+    expect(cookieValue(res, REFRESH_COOKIE)).not.toBe(cookieValue(register, REFRESH_COOKIE));
+  });
+
+  it('returns 401 without a refresh token', async () => {
+    const { app } = createTestApp();
+    const res = await request(app).post('/api/auth/refresh');
+    expect(res.status).toBe(401);
+  });
+
+  it('ends the session when an old refresh token is used again', async () => {
+    const { app, store } = createTestApp();
+    const register = await request(app).post('/api/auth/register').send(alice);
+    const oldToken = cookieValue(register, REFRESH_COOKIE);
+
+    const first = await request(app)
+      .post('/api/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE}=${oldToken}`);
+    const newToken = cookieValue(first, REFRESH_COOKIE);
+
+    const reuse = await request(app)
+      .post('/api/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE}=${oldToken}`);
+    expect(reuse.status).toBe(401);
+    expect(store.sessions).toHaveLength(0);
+
+    const afterReuse = await request(app)
+      .post('/api/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE}=${newToken}`);
+    expect(afterReuse.status).toBe(401);
+  });
+});
+
+describe('POST /api/auth/logout', () => {
+  it('ends the session and clears both cookies', async () => {
+    const { app, store } = createTestApp();
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(alice);
+    const res = await agent.post('/api/auth/logout');
+
+    expect(res.status).toBe(204);
+    expect(store.sessions).toHaveLength(0);
+    expect(cookieNamed(res, ACCESS_COOKIE)).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieNamed(res, REFRESH_COOKIE)).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect((await agent.post('/api/auth/refresh')).status).toBe(401);
+  });
+
+  it('succeeds without a session', async () => {
+    const { app } = createTestApp();
+    const res = await request(app).post('/api/auth/logout');
+    expect(res.status).toBe(204);
+  });
+});
