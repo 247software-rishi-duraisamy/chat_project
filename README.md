@@ -43,7 +43,26 @@ To make a secret, run `node -e "console.log(require('crypto').randomBytes(48).to
 - The tokens are in httpOnly cookies: an access token (15 minutes) and a refresh token (30 days, sent only to `/api/auth`).
 - Each log-in makes a session in MongoDB. A refresh gives a new refresh token. When an old refresh token is used again, the server ends the session.
 - The Socket.IO connection needs a valid access token. The client gets new tokens and connects again when the token has expired.
-- The integration test `server/test/mongoStore.integration.test.ts` needs the Docker MongoDB (`npm run infra:up`). It uses the database `letschat_test`.
+
+## Conversations and messages
+
+All these endpoints need a login.
+
+| Endpoint                                                  | Result                                                          |
+| --------------------------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/users/search?q=`                                | Users whose display name starts with `q`, or with the email `q` |
+| `POST /api/conversations/direct` with `{ "userId": "…" }` | The 1:1 conversation with that user (201 when it is new)        |
+| `GET /api/conversations`                                  | Your conversations, newest activity first                       |
+| `GET /api/conversations/:id`                              | One conversation                                                |
+| `GET /api/conversations/:id/messages?limit=&before=`      | A page of messages, oldest first, and `nextCursor`              |
+
+- A user sees only the conversations that they are a member of. Other conversations get 404.
+- Search results do not contain emails.
+- A message with a `clientId` that the sender used before in that conversation is not stored again.
+
+## Tests and MongoDB
+
+The integration tests (`server/test/*.integration.test.ts`) need the Docker MongoDB (`npm run infra:up`). Each test file uses its own database, `letschat_test_<name>`, and deletes it at the end.
 
 ## Verification
 

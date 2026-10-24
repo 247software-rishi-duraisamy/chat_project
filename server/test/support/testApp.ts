@@ -1,5 +1,6 @@
 import { createApp } from '../../src/app.js';
 import { createTokenService } from '../../src/auth/tokens.js';
+import { createChatStore } from '../../src/chat/store.js';
 import { createMemoryStore } from './memoryStore.js';
 
 export const testSecrets = {
@@ -7,14 +8,19 @@ export const testSecrets = {
   refreshSecret: 'test-refresh-secret-that-is-at-least-32-chars',
 };
 
-/** An app with an in-memory store and a low bcrypt cost, so that tests run fast. */
+/**
+ * An app with an in-memory auth store and a low bcrypt cost, so that tests run fast.
+ * The chat store uses MongoDB: tests that call it need useTestDatabase.
+ */
 export function createTestApp(options: { isDatabaseUp?: () => boolean } = {}) {
   const store = createMemoryStore();
   const tokens = createTokenService(testSecrets);
+  const chat = createChatStore();
   const app = createApp({
     clientOrigin: 'http://localhost:5173',
     isDatabaseUp: options.isDatabaseUp ?? (() => true),
     auth: { store, tokens, bcryptRounds: 4, secureCookies: false },
+    chat,
   });
-  return { app, store, tokens };
+  return { app, store, tokens, chat };
 }

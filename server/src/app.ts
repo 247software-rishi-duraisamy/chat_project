@@ -3,11 +3,14 @@ import cors from 'cors';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { ApiError, HealthResponse } from '@letschat/shared';
 import { createAuthRouter, type AuthDeps } from './auth/routes.js';
+import { createConversationRouter, createUserRouter } from './chat/routes.js';
+import type { ChatStore } from './chat/store.js';
 
 export interface AppDeps {
   clientOrigin: string;
   isDatabaseUp: () => boolean;
   auth: AuthDeps;
+  chat: ChatStore;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -28,6 +31,9 @@ export function createApp(deps: AppDeps): Express {
   });
 
   app.use('/api/auth', createAuthRouter(deps.auth));
+  const chatDeps = { chat: deps.chat, tokens: deps.auth.tokens };
+  app.use('/api/users', createUserRouter(chatDeps));
+  app.use('/api/conversations', createConversationRouter(chatDeps));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });

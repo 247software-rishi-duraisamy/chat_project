@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { createMongoStore } from './auth/mongoStore.js';
 import { createTokenService } from './auth/tokens.js';
+import { createChatStore } from './chat/store.js';
 import { loadConfig } from './config.js';
 import { connectDatabase, disconnectDatabase, isDatabaseUp } from './db.js';
 import { createSocketServer } from './socket.js';
@@ -22,6 +23,7 @@ const app = createApp({
     bcryptRounds: config.BCRYPT_ROUNDS,
     secureCookies: config.NODE_ENV === 'production',
   },
+  chat: createChatStore(),
 });
 const httpServer = createServer(app);
 const io = createSocketServer(httpServer, { clientOrigin: config.CLIENT_ORIGIN, tokens });

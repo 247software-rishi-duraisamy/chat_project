@@ -1,28 +1,11 @@
-import mongoose from 'mongoose';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createMongoStore } from '../src/auth/mongoStore.js';
 import { EmailTakenError } from '../src/auth/store.js';
-
-// Uses the Docker MongoDB from `npm run infra:up`, in a separate database.
-const uri = process.env.TEST_MONGO_URI ?? 'mongodb://localhost:27018/letschat_test';
+import { useTestDatabase } from './support/mongo.js';
 
 describe('MongoDB auth store', () => {
+  useTestDatabase('auth');
   const store = createMongoStore();
-
-  beforeAll(async () => {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
-    await mongoose.connection.dropDatabase();
-    await mongoose.connection.syncIndexes();
-  });
-
-  afterAll(async () => {
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
-  });
-
-  beforeEach(async () => {
-    await Promise.all(Object.values(mongoose.connection.collections).map((c) => c.deleteMany({})));
-  });
 
   const input = { email: 'alice@example.com', displayName: 'Alice', passwordHash: 'hash' };
 

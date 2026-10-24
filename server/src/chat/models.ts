@@ -1,0 +1,74 @@
+import mongoose, { Schema, type InferSchemaType } from 'mongoose';
+
+const memberSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    role: { type: String, enum: ['owner', 'admin', 'member'], required: true },
+    joinedAt: { type: Date, required: true, default: Date.now },
+  },
+  { _id: false },
+);
+
+/** A copy of the newest message, so that the conversation list needs no message query. */
+const lastMessageSchema = new Schema(
+  {
+    messageId: { type: Schema.Types.ObjectId, required: true },
+    senderId: { type: Schema.Types.ObjectId, required: true },
+    type: { type: String, enum: ['text', 'system'], required: true },
+    preview: { type: String, required: true },
+    createdAt: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
+const conversationSchema = new Schema(
+  {
+    type: { type: String, enum: ['direct', 'group'], required: true },
+    name: { type: String, default: null },
+    members: { type: [memberSchema], required: true },
+    /** For a direct conversation: the two user ids, sorted. The unique index allows one conversation per pair. */
+    directKey: { type: String },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    lastMessage: { type: lastMessageSchema, default: null },
+    lastActivityAt: { type: Date, required: true, default: Date.now },
+  },
+  { timestamps: true },
+);
+
+conversationSchema.index(
+  { directKey: 1 },
+  { unique: true, partialFilterExpression: { directKey: { $type: 'string' } } },
+);
+conversationSchema.index({ 'members.userId': 1, lastActivityAt: -1 });
+
+const messageSchema = new Schema(
+  {
+    conversationId: { type: Schema.Types.ObjectId, ref: 'Conversation', required: true },
+    senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    type: { type: String, enum: ['text', 'system'], required: true, default: 'text' },
+    text: { type: String, required: true },
+    replyToId: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
+    clientId: { type: String, default: null },
+    editedAt: { type: Date, default: null },
+    deletedAt: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+
+// ObjectIds grow over time, so _id gives the message order and the page cursor.
+messageSchema.index({ conversationId: 1, _id: -1 });
+messageSchema.index(
+  { conversationId: 1, senderId: 1, clientId: 1 },
+  { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } },
+);
+
+export type ConversationDoc = InferSchemaType<typeof conversationSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export type MessageDoc = InferSchemaType<typeof messageSchema> & {
+  _id: mongoose.Types.ObjectId;
+  createdAt: Date;
+};
+
+export const ConversationModel = mongoose.model('Conversation', conversationSchema);
+export const MessageModel = mongoose.model('Message', messageSchema);
