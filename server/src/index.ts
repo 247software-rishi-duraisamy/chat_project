@@ -14,6 +14,8 @@ const tokens = createTokenService({
   refreshSecret: config.JWT_REFRESH_SECRET,
 });
 
+const chat = createChatStore();
+
 const app = createApp({
   clientOrigin: config.CLIENT_ORIGIN,
   isDatabaseUp,
@@ -23,10 +25,10 @@ const app = createApp({
     bcryptRounds: config.BCRYPT_ROUNDS,
     secureCookies: config.NODE_ENV === 'production',
   },
-  chat: createChatStore(),
+  chat,
 });
 const httpServer = createServer(app);
-const io = createSocketServer(httpServer, { clientOrigin: config.CLIENT_ORIGIN, tokens });
+const io = createSocketServer(httpServer, { clientOrigin: config.CLIENT_ORIGIN, tokens, chat });
 
 try {
   await connectDatabase(config.MONGO_URI);

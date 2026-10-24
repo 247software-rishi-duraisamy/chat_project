@@ -9,6 +9,7 @@ import {
 } from '@letschat/shared';
 import { ACCESS_COOKIE } from '../src/auth/cookies.js';
 import { createTokenService } from '../src/auth/tokens.js';
+import { createChatStore } from '../src/chat/store.js';
 import { createSocketServer, type ChatServer } from '../src/socket.js';
 import { testSecrets } from './support/testApp.js';
 
@@ -41,7 +42,7 @@ describe('socket server', () => {
 
   beforeEach(async () => {
     httpServer = createServer();
-    io = createSocketServer(httpServer, { clientOrigin: '*', tokens });
+    io = createSocketServer(httpServer, { clientOrigin: '*', tokens, chat: createChatStore() });
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
   });

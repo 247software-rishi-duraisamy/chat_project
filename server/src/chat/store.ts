@@ -157,6 +157,15 @@ export function createChatStore() {
       return doc ? toSummary(doc) : null;
     },
 
+    /** The user ids of all members, for the delivery of new messages. */
+    async memberIds(conversationId: string): Promise<string[]> {
+      if (!isObjectId(conversationId)) return [];
+      const doc = await ConversationModel.findById(conversationId, {
+        'members.userId': 1,
+      }).lean<Pick<ConversationDoc, 'members'>>();
+      return doc?.members.map((m) => m.userId.toString()) ?? [];
+    },
+
     /** The conversations of the user, with the newest activity first. */
     async listConversations(userId: string): Promise<ConversationSummary[]> {
       if (!isObjectId(userId)) return [];

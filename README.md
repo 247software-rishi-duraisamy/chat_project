@@ -60,6 +60,17 @@ All these endpoints need a login.
 - Search results do not contain emails.
 - A message with a `clientId` that the sender used before in that conversation is not stored again.
 
+## Real-time messages (Socket.IO)
+
+| Event          | Direction        | Content                                                                                             |
+| -------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
+| `message:send` | client to server | `{ conversationId, text, clientId, replyToId? }`, reply `{ ok, message }` or `{ ok: false, error }` |
+| `message:new`  | server to client | The stored message, to all tabs of all members, the sender's tabs too                               |
+
+- The server stores the message before it sends `message:new`.
+- When the client sends the same `clientId` again, the server does not store a second message. It sends the stored message again, and the clients ignore a message id that they already have.
+- After a reconnect, the client loads the conversation list and the open conversation again.
+
 ## Tests and MongoDB
 
 The integration tests (`server/test/*.integration.test.ts`) need the Docker MongoDB (`npm run infra:up`). Each test file uses its own database, `letschat_test_<name>`, and deletes it at the end.
