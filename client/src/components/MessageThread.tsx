@@ -11,6 +11,8 @@ interface MessageThreadProps {
   myUserId: string;
   /** Your messages up to this id are read by all other members. */
   readUpTo: string | null;
+  /** For a group: user id → display name, to name the sender of each group of messages. */
+  senderNames?: Record<string, string>;
   onLoadOlder(): Promise<void>;
   onRetry(clientId: string): void;
   /** Called with the newest stored message while the reader can see it. */
@@ -28,6 +30,7 @@ export function MessageThread({
   thread,
   myUserId,
   readUpTo,
+  senderNames,
   onLoadOlder,
   onRetry,
   onRead,
@@ -157,6 +160,12 @@ export function MessageThread({
                   {item.label}
                 </span>
               </li>
+            ) : item.kind === 'system' ? (
+              <li key={item.key} className="my-2 flex justify-center px-6 text-center">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {item.message.text}
+                </span>
+              </li>
             ) : (
               <MessageBubble
                 key={item.key}
@@ -165,6 +174,11 @@ export function MessageThread({
                 firstInGroup={item.firstInGroup}
                 lastInGroup={item.lastInGroup}
                 read={readUpTo !== null && item.message.id <= readUpTo}
+                senderName={
+                  senderNames && item.firstInGroup && item.message.senderId !== myUserId
+                    ? (senderNames[item.message.senderId] ?? 'Former member')
+                    : null
+                }
                 onRetry={onRetry}
               />
             ),
@@ -191,6 +205,8 @@ interface MessageBubbleProps {
   firstInGroup: boolean;
   lastInGroup: boolean;
   read: boolean;
+  /** The name above the bubble, for the first message of a group from another member. */
+  senderName: string | null;
   onRetry(clientId: string): void;
 }
 
@@ -200,6 +216,7 @@ function MessageBubble({
   firstInGroup,
   lastInGroup,
   read,
+  senderName,
   onRetry,
 }: MessageBubbleProps) {
   const failed = message.status === 'failed';
@@ -218,6 +235,11 @@ function MessageBubble({
       className={`flex ${mine ? 'justify-end' : 'justify-start'} ${firstInGroup ? 'mt-3' : 'mt-0.5'}`}
     >
       <div className={`flex max-w-[75%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
+        {senderName && (
+          <span className="mb-0.5 ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+            {senderName}
+          </span>
+        )}
         <div
           className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm ${colors} ${corner} ${
             message.status === 'sending' ? 'opacity-70' : ''

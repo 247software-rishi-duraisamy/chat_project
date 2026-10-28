@@ -22,12 +22,18 @@ function msg(id: string, senderId: string, extra: Partial<ChatMessage> = {}): Ch
 
 const thread = (messages: ChatMessage[]): Thread => ({ messages, nextCursor: null, loaded: true });
 
-function renderThread(messages: ChatMessage[], readUpTo: string | null, onRead = vi.fn()) {
+function renderThread(
+  messages: ChatMessage[],
+  readUpTo: string | null,
+  onRead = vi.fn(),
+  senderNames?: Record<string, string>,
+) {
   render(
     <MessageThread
       thread={thread(messages)}
       myUserId="me"
       readUpTo={readUpTo}
+      senderNames={senderNames}
       onLoadOlder={vi.fn()}
       onRetry={vi.fn()}
       onRead={onRead}
@@ -58,5 +64,28 @@ describe('MessageThread', () => {
     const onRead = renderThread([msg('m1', 'bob')], null);
     expect(onRead).not.toHaveBeenCalled();
     visibility.mockRestore();
+  });
+
+  it('shows a system message as plain text without ticks', () => {
+    renderThread([msg('m1', 'me', { type: 'system', text: 'Me created the group "Team"' })], null);
+    expect(screen.getByText('Me created the group "Team"')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sent')).toBeNull();
+  });
+
+  it('names the sender above the first message of a group in a group conversation', () => {
+    renderThread(
+      [msg('m1', 'bob'), msg('m2', 'bob'), msg('m3', 'gone'), msg('m4', 'me')],
+      null,
+      vi.fn(),
+      { bob: 'Bob', me: 'Me' },
+    );
+    expect(screen.getAllByText('Bob')).toHaveLength(1);
+    expect(screen.getByText('Former member')).toBeInTheDocument();
+    expect(screen.queryByText('Me')).toBeNull();
+  });
+
+  it('shows no sender names in a direct conversation', () => {
+    renderThread([msg('m1', 'bob')], null);
+    expect(screen.queryByText('Former member')).toBeNull();
   });
 });

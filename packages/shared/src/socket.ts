@@ -44,6 +44,10 @@ export interface ServerToClientEvents {
   presence: (presence: Presence) => void;
   /** A user who shares a conversation with you changed the display name. */
   'user:updated': (user: UserSummary) => void;
+  /** The name or the members of a conversation changed. Load the conversation again. */
+  'conversation:changed': (event: { conversationId: string }) => void;
+  /** You are not a member any more: you left the group, or somebody removed you. */
+  'conversation:removed': (event: { conversationId: string }) => void;
 }
 
 /** Events that a client sends to the server. */

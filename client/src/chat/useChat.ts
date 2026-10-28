@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { Message, ReadEvent, SendMessagePayload, UserSummary } from '@letschat/shared';
+import type {
+  ConversationSummary,
+  Message,
+  ReadEvent,
+  SendMessagePayload,
+  UserSummary,
+} from '@letschat/shared';
+import { ApiRequestError } from '@/lib/api';
 import { chatApi } from '@/lib/chatApi';
 import type { ChatSocket } from '@/lib/socket';
 import { chatReducer, createChatState } from './chatReducer';
@@ -58,16 +65,32 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     };
     const onRead = (event: ReadEvent) => dispatch({ type: 'conversationRead', ...event });
     const onUserUpdated = (user: UserSummary) => dispatch({ type: 'userUpdated', user });
+    const onRemoved = ({ conversationId }: { conversationId: string }) =>
+      dispatch({ type: 'conversationRemoved', conversationId });
+    const onChanged = async ({ conversationId }: { conversationId: string }) => {
+      try {
+        const { conversation } = await chatApi.getConversation(conversationId);
+        dispatch({ type: 'conversationUpserted', conversation });
+      } catch (err) {
+        // 404: you are not a member any more.
+        if (err instanceof ApiRequestError && err.status === 404) onRemoved({ conversationId });
+        else console.error('[chat] could not load the changed conversation', err);
+      }
+    };
 
     socket.on('connect', onConnect);
     socket.on('message:new', onMessage);
     socket.on('conversation:read', onRead);
     socket.on('user:updated', onUserUpdated);
+    socket.on('conversation:changed', onChanged);
+    socket.on('conversation:removed', onRemoved);
     return () => {
       socket.off('connect', onConnect);
       socket.off('message:new', onMessage);
       socket.off('conversation:read', onRead);
       socket.off('user:updated', onUserUpdated);
+      socket.off('conversation:changed', onChanged);
+      socket.off('conversation:removed', onRemoved);
     };
   }, [socket, loadConversations, loadNewest]);
 
@@ -146,6 +169,24 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     return conversation.id;
   }, []);
 
+  /** Creates a group, and returns its id. */
+  const createGroup = useCallback(async (name: string, memberIds: string[]) => {
+    const { conversation } = await chatApi.createGroup({ name, memberIds });
+    dispatch({ type: 'conversationUpserted', conversation });
+    return conversation.id;
+  }, []);
+
+  /** Puts a conversation from an API answer in the list, for example after a group change. */
+  const applyConversation = useCallback(
+    (conversation: ConversationSummary) => dispatch({ type: 'conversationUpserted', conversation }),
+    [],
+  );
+
+  const removeConversation = useCallback(
+    (conversationId: string) => dispatch({ type: 'conversationRemoved', conversationId }),
+    [],
+  );
+
   return {
     state,
     send,
@@ -153,6 +194,9 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     loadOlder,
     markRead,
     openDirect,
+    createGroup,
+    applyConversation,
+    removeConversation,
     reloadConversations: loadConversations,
   };
 }

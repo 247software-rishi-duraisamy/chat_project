@@ -3,6 +3,8 @@ import cors from 'cors';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { ApiError, HealthResponse } from '@letschat/shared';
 import { createAuthRouter, type AuthDeps } from './auth/routes.js';
+import { createGroupService } from './chat/groups.js';
+import { silentNotifier, type ChatNotifier } from './chat/notifier.js';
 import { createConversationRouter, createUserRouter } from './chat/routes.js';
 import type { ChatStore } from './chat/store.js';
 
@@ -11,6 +13,8 @@ export interface AppDeps {
   isDatabaseUp: () => boolean;
   auth: AuthDeps;
   chat: ChatStore;
+  /** Sends live updates for changes that arrive over HTTP, for example group changes. */
+  notifier?: ChatNotifier;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -33,7 +37,14 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/auth', createAuthRouter(deps.auth));
   const chatDeps = { chat: deps.chat, tokens: deps.auth.tokens };
   app.use('/api/users', createUserRouter(chatDeps));
-  app.use('/api/conversations', createConversationRouter(chatDeps));
+  app.use(
+    '/api/conversations',
+    createConversationRouter({
+      ...chatDeps,
+      groups: createGroupService(deps.chat),
+      notifier: deps.notifier ?? silentNotifier,
+    }),
+  );
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });

@@ -31,7 +31,9 @@ function shape(messages: ChatMessage[]) {
   return buildTimeline(messages, NOW).map((item) =>
     item.kind === 'day'
       ? item.label
-      : `${item.firstInGroup ? '[' : ''}${item.message.senderId}${item.lastInGroup ? ']' : ''}`,
+      : item.kind === 'system'
+        ? 'system'
+        : `${item.firstInGroup ? '[' : ''}${item.message.senderId}${item.lastInGroup ? ']' : ''}`,
   );
 }
 
@@ -87,5 +89,19 @@ describe('buildTimeline', () => {
     const keys = items.map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toContain('msg:x');
+  });
+
+  it('shows a system message on its own line, between groups of messages', () => {
+    const items = buildTimeline(
+      [
+        msg('a', at(15, 9)),
+        msg('b', at(15, 9, 1), { type: 'system', text: 'b added c' }),
+        msg('a', at(15, 9, 2)),
+      ],
+      NOW,
+    );
+    expect(
+      items.map((i) => (i.kind === 'message' ? `${i.message.senderId}:${i.firstInGroup}` : i.kind)),
+    ).toEqual(['day', 'a:true', 'system', 'a:true']);
   });
 });

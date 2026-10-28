@@ -82,3 +82,14 @@ export function othersReadUpTo(conversation: ConversationSummary, myUserId: stri
   if (positions.length === 0 || positions.includes(null)) return null;
   return (positions as string[]).reduce((oldest, id) => (id < oldest ? id : oldest));
 }
+
+/** The text under the conversation name in the list. In a group, the first name of the sender comes first. */
+export function previewText(conversation: ConversationSummary, myUserId: string): string {
+  const last = conversation.lastMessage;
+  if (!last) return 'No messages yet';
+  if (last.type === 'system') return last.preview;
+  if (last.senderId === myUserId) return `You: ${last.preview}`;
+  if (conversation.type !== 'group') return last.preview;
+  const sender = conversation.members.find((m) => m.id === last.senderId)?.displayName;
+  return `${sender?.split(/\s+/)[0] ?? 'Former member'}: ${last.preview}`;
+}

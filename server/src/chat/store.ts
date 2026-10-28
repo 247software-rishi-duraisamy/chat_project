@@ -72,7 +72,14 @@ async function unreadCounts(
   if (branches.length === 0) return new Map();
 
   const rows = await MessageModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
-    { $match: { $or: branches, senderId: { $ne: new mongoose.Types.ObjectId(viewerId) } } },
+    {
+      $match: {
+        $or: branches,
+        // System messages, for example "Alice added Bob", are never unread.
+        type: 'text',
+        senderId: { $ne: new mongoose.Types.ObjectId(viewerId) },
+      },
+    },
     { $group: { _id: '$conversationId', count: { $sum: 1 } } },
   ]);
   return new Map(rows.map((r) => [r._id.toString(), r.count]));
@@ -118,6 +125,25 @@ async function toSummaries(
 async function toSummary(doc: ConversationDoc, viewerId: string): Promise<ConversationSummary> {
   const [summary] = await toSummaries([doc], viewerId);
   return summary!;
+}
+
+/** Makes the message the last message of its conversation, unless a newer message is already there. */
+async function recordLastMessage(message: MessageDoc): Promise<void> {
+  await ConversationModel.updateOne(
+    { _id: message.conversationId, lastActivityAt: { $lte: message.createdAt } },
+    {
+      $set: {
+        lastActivityAt: message.createdAt,
+        lastMessage: {
+          messageId: message._id,
+          senderId: message.senderId,
+          type: message.type,
+          preview: message.text.slice(0, MESSAGE_PREVIEW_LENGTH),
+          createdAt: message.createdAt,
+        },
+      },
+    },
+  );
 }
 
 /** A filter that finds the conversation only when the user is a member. */
@@ -251,27 +277,32 @@ export function createChatStore() {
       }
 
       await Promise.all([
-        // The condition stops a slower, older message from replacing a newer last message.
-        ConversationModel.updateOne(
-          { _id: conversationId, lastActivityAt: { $lte: message.createdAt } },
-          {
-            $set: {
-              lastActivityAt: message.createdAt,
-              lastMessage: {
-                messageId: message._id,
-                senderId: message.senderId,
-                type: message.type,
-                preview: message.text.slice(0, MESSAGE_PREVIEW_LENGTH),
-                createdAt: message.createdAt,
-              },
-            },
-          },
-        ),
+        recordLastMessage(message),
         // A sender has read the conversation up to the own new message.
         ConversationModel.updateOne(memberFilter(conversationId, senderId), {
           $max: { 'members.$.lastReadId': message._id },
         }),
       ]);
+      return toMessage(message);
+    },
+
+    /**
+     * Stores a system message, for example "Alice added Bob", and makes it the last message.
+     * The caller checks the membership of the actor.
+     */
+    async createSystemMessage(
+      conversationId: string,
+      actorId: string,
+      text: string,
+    ): Promise<Message> {
+      const doc = await MessageModel.create({
+        conversationId,
+        senderId: actorId,
+        type: 'system',
+        text,
+      });
+      const message = doc.toObject() as MessageDoc;
+      await recordLastMessage(message);
       return toMessage(message);
     },
 

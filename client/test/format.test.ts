@@ -6,6 +6,7 @@ import {
   initials,
   lastSeenLabel,
   othersReadUpTo,
+  previewText,
   typingLabel,
 } from '@/chat/format';
 
@@ -72,5 +73,33 @@ describe('format', () => {
       othersReadUpTo(group([member('me', null), member('bob', 'm5'), member('carol', 'm3')]), 'me'),
     ).toBe('m3');
     expect(othersReadUpTo(group([member('me', 'm9'), member('bob', null)]), 'me')).toBeNull();
+  });
+
+  it('makes the list preview: "You:" for you, the first name of the sender in a group', () => {
+    const member = (id: string, displayName: string) => ({
+      id,
+      displayName,
+      role: 'member' as const,
+      lastReadId: null,
+    });
+    const last = (senderId: string, type: 'text' | 'system' = 'text') => ({
+      id: 'm1',
+      senderId,
+      type,
+      preview: type === 'system' ? 'Bob added Carol' : 'hello',
+      createdAt: '',
+    });
+    const conversation = (type: 'direct' | 'group', lastMessage: ReturnType<typeof last> | null) =>
+      ({
+        type,
+        members: [member('me', 'Me'), member('bob', 'Bob Stone')],
+        lastMessage,
+      }) as unknown as ConversationSummary;
+
+    expect(previewText(conversation('direct', last('me')), 'me')).toBe('You: hello');
+    expect(previewText(conversation('direct', last('bob')), 'me')).toBe('hello');
+    expect(previewText(conversation('group', last('bob')), 'me')).toBe('Bob: hello');
+    expect(previewText(conversation('group', last('bob', 'system')), 'me')).toBe('Bob added Carol');
+    expect(previewText(conversation('group', null), 'me')).toBe('No messages yet');
   });
 });

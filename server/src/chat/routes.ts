@@ -12,11 +12,19 @@ import {
 import { requireAuth } from '../auth/middleware.js';
 import type { TokenService } from '../auth/tokens.js';
 import { fieldErrors } from '../auth/validation.js';
+import { addGroupRoutes } from './groupRoutes.js';
+import type { GroupService } from './groups.js';
+import type { ChatNotifier } from './notifier.js';
 import type { ChatStore } from './store.js';
 
 export interface ChatDeps {
   chat: ChatStore;
   tokens: TokenService;
+}
+
+export interface ConversationDeps extends ChatDeps {
+  groups: GroupService;
+  notifier: ChatNotifier;
 }
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid id');
@@ -57,9 +65,15 @@ export function createUserRouter({ chat, tokens }: ChatDeps): Router {
   return router;
 }
 
-export function createConversationRouter({ chat, tokens }: ChatDeps): Router {
+export function createConversationRouter({
+  chat,
+  tokens,
+  groups,
+  notifier,
+}: ConversationDeps): Router {
   const router = Router();
   router.use(requireAuth(tokens));
+  addGroupRoutes(router, { groups, notifier });
 
   router.get('/', async (_req: Request, res: Response) => {
     const body: ConversationListResponse = {

@@ -1,7 +1,9 @@
 import type {
+  CreateGroupRequest,
   ConversationListResponse,
   ConversationResponse,
   MessagePage,
+  SetRoleRequest,
   UserSearchResponse,
 } from '@letschat/shared';
 import { authedRequest } from '@/lib/api';
@@ -19,4 +21,32 @@ export const chatApi = {
     const query = page.before ? `?${new URLSearchParams({ before: page.before })}` : '';
     return authedRequest<MessagePage>(`/api/conversations/${conversationId}/messages${query}`);
   },
+  getConversation: (conversationId: string) =>
+    authedRequest<ConversationResponse>(`/api/conversations/${conversationId}`),
+  createGroup: (body: CreateGroupRequest) =>
+    authedRequest<ConversationResponse>('/api/conversations/group', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  renameGroup: (conversationId: string, name: string) =>
+    authedRequest<ConversationResponse>(`/api/conversations/${conversationId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  addMembers: (conversationId: string, userIds: string[]) =>
+    authedRequest<ConversationResponse>(`/api/conversations/${conversationId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ userIds }),
+    }),
+  /** Removes a member. With your own id, you leave the group, and there is no answer body. */
+  removeMember: (conversationId: string, userId: string) =>
+    authedRequest<ConversationResponse | undefined>(
+      `/api/conversations/${conversationId}/members/${userId}`,
+      { method: 'DELETE' },
+    ),
+  setRole: (conversationId: string, userId: string, role: SetRoleRequest['role']) =>
+    authedRequest<ConversationResponse>(`/api/conversations/${conversationId}/members/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
 };

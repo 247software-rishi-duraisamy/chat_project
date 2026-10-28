@@ -1,5 +1,6 @@
 import { createApp } from '../../src/app.js';
 import type { AuthDeps } from '../../src/auth/routes.js';
+import type { ChatNotifier } from '../../src/chat/notifier.js';
 import { createTokenService } from '../../src/auth/tokens.js';
 import { createChatStore } from '../../src/chat/store.js';
 import { createMemoryStore } from './memoryStore.js';
@@ -14,7 +15,11 @@ export const testSecrets = {
  * The chat store uses MongoDB: tests that call it need useTestDatabase.
  */
 export function createTestApp(
-  options: { isDatabaseUp?: () => boolean; onProfileUpdated?: AuthDeps['onProfileUpdated'] } = {},
+  options: {
+    isDatabaseUp?: () => boolean;
+    onProfileUpdated?: AuthDeps['onProfileUpdated'];
+    notifier?: ChatNotifier;
+  } = {},
 ) {
   const store = createMemoryStore();
   const tokens = createTokenService(testSecrets);
@@ -30,6 +35,7 @@ export function createTestApp(
       onProfileUpdated: options.onProfileUpdated,
     },
     chat,
+    notifier: options.notifier,
   });
   return { app, store, tokens, chat };
 }

@@ -1,5 +1,12 @@
 import type { ConversationSummary, Presence } from '@letschat/shared';
-import { avatarColor, conversationTitle, initials, shortTime, typingLabel } from '@/chat/format';
+import {
+  avatarColor,
+  conversationTitle,
+  initials,
+  previewText,
+  shortTime,
+  typingLabel,
+} from '@/chat/format';
 
 interface ConversationListProps {
   conversations: ConversationSummary[];
@@ -78,7 +85,7 @@ export function ConversationList({
               <span className="relative shrink-0">
                 <span
                   className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold ${avatarColor(
-                    other?.id ?? c.id,
+                    c.type === 'group' ? c.id : (other?.id ?? c.id),
                   )}`}
                 >
                   {initials(title)}
@@ -115,9 +122,7 @@ export function ConversationList({
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      {last
-                        ? `${last.senderId === myUserId ? 'You: ' : ''}${last.preview}`
-                        : 'No messages yet'}
+                      {previewText(c, myUserId)}
                     </span>
                   )}
                   {unread > 0 && (

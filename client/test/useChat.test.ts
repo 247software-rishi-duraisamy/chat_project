@@ -8,6 +8,7 @@ import type {
   SendMessageResult,
 } from '@letschat/shared';
 import { useChat } from '@/chat/useChat';
+import { ApiRequestError } from '@/lib/api';
 import { chatApi } from '@/lib/chatApi';
 import type { ChatSocket } from '@/lib/socket';
 
@@ -17,6 +18,8 @@ vi.mock('@/lib/chatApi', () => ({
     listMessages: vi.fn(),
     searchUsers: vi.fn(),
     openDirect: vi.fn(),
+    getConversation: vi.fn(),
+    createGroup: vi.fn(),
   },
 }));
 
@@ -217,5 +220,52 @@ describe('useChat', () => {
     });
 
     expect(bob()).toMatchObject({ displayName: 'Robert', lastReadId: 'm-0005' });
+  });
+
+  describe('groups', () => {
+    const group: ConversationSummary = { ...conversation, id: 'g1', type: 'group', name: 'Team' };
+
+    it('loads a changed conversation again and puts it in the list', async () => {
+      const { result, serverEmit } = await setup();
+      vi.mocked(chatApi.getConversation).mockResolvedValue({ conversation: group });
+
+      act(() => void serverEmit('conversation:changed', { conversationId: 'g1' }));
+
+      await waitFor(() =>
+        expect(result.current.state.conversations.map((c) => c.id)).toContain('g1'),
+      );
+      expect(chatApi.getConversation).toHaveBeenCalledWith('g1');
+    });
+
+    it('removes a conversation when the server says that you are not a member', async () => {
+      const { result, serverEmit } = await setup();
+
+      act(() => void serverEmit('conversation:removed', { conversationId: 'c1' }));
+      expect(result.current.state.conversations).toEqual([]);
+    });
+
+    it('removes a changed conversation that returns 404', async () => {
+      const { result, serverEmit } = await setup();
+      vi.mocked(chatApi.getConversation).mockRejectedValue(
+        new ApiRequestError(404, { error: 'Conversation not found' }),
+      );
+
+      act(() => void serverEmit('conversation:changed', { conversationId: 'c1' }));
+      await waitFor(() => expect(result.current.state.conversations).toEqual([]));
+    });
+
+    it('creates a group, adds it to the list and returns its id', async () => {
+      const { result } = await setup();
+      vi.mocked(chatApi.createGroup).mockResolvedValue({ conversation: group });
+
+      let id: string | undefined;
+      await act(async () => {
+        id = await result.current.createGroup('Team', ['bob']);
+      });
+
+      expect(chatApi.createGroup).toHaveBeenCalledWith({ name: 'Team', memberIds: ['bob'] });
+      expect(id).toBe('g1');
+      expect(result.current.state.conversations.map((c) => c.id)).toContain('g1');
+    });
   });
 });

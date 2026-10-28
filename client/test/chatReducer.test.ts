@@ -319,4 +319,23 @@ describe('chatReducer', () => {
       ).toEqual(['Robert', 'Robert']);
     });
   });
+
+  describe('groups', () => {
+    it('does not count a system message as unread', () => {
+      let state = withThread([]);
+      state = chatReducer(state, {
+        type: 'messageReceived',
+        message: message('Bob added Carol', { type: 'system' }),
+      });
+      expect(state.conversations.find((c) => c.id === C1)?.unreadCount).toBe(0);
+    });
+
+    it('removes a conversation and its messages', () => {
+      let state = withThread([message('hi')]);
+      state = chatReducer(state, { type: 'conversationRemoved', conversationId: C1 });
+
+      expect(order(state)).toEqual([C2]);
+      expect(state.threads[C1]).toBeUndefined();
+    });
+  });
 });

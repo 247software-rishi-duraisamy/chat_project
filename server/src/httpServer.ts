@@ -2,9 +2,14 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import { createApp, type AppDeps } from './app.js';
 import type { ChatStore } from './chat/store.js';
 import type { PresenceService } from './presence/service.js';
-import { createSocketServer, notifyUserUpdated, type ChatServer } from './socket.js';
+import {
+  createSocketNotifier,
+  createSocketServer,
+  notifyUserUpdated,
+  type ChatServer,
+} from './socket.js';
 
-export interface HttpServerDeps extends Omit<AppDeps, 'auth'> {
+export interface HttpServerDeps extends Omit<AppDeps, 'auth' | 'notifier'> {
   auth: Omit<AppDeps['auth'], 'onProfileUpdated'>;
   chat: ChatStore;
   presence: PresenceService;
@@ -20,6 +25,7 @@ export function createHttpServer(deps: HttpServerDeps): { httpServer: HttpServer
     ...deps,
     // io exists before the first request arrives.
     auth: { ...deps.auth, onProfileUpdated: (user) => notifyUserUpdated(io, chat, user) },
+    notifier: createSocketNotifier(() => io),
   });
   // Express must be on the server before Socket.IO attaches. Socket.IO then answers its own requests
   // and passes all other requests to Express. In the other order, both answer a polling request.

@@ -49,7 +49,9 @@ export type ChatAction =
   | { type: 'messageReceived'; message: Message }
   /** A member read the conversation up to lastReadId. The member can be you. */
   | ({ type: 'conversationRead' } & ReadEvent)
-  | { type: 'userUpdated'; user: UserSummary };
+  | { type: 'userUpdated'; user: UserSummary }
+  /** You are not a member any more. */
+  | { type: 'conversationRemoved'; conversationId: string };
 
 export function createChatState(myUserId: string): ChatState {
   return {
@@ -137,6 +139,7 @@ function withMessage(state: ChatState, message: Message): ChatState {
     const isNew = !c.lastMessage || message.id > c.lastMessage.id;
     const unread =
       isNew &&
+      message.type !== 'system' &&
       message.senderId !== state.myUserId &&
       !isRead(message.id, myReadPosition(c, state.myUserId));
     const updated: ConversationSummary = {
@@ -252,6 +255,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         return { ...updated, unreadCount: unreadAfterRead(c, thread, state.myUserId, position) };
       });
       return { ...state, conversations };
+    }
+
+    case 'conversationRemoved': {
+      const threads = { ...state.threads };
+      delete threads[action.conversationId];
+      return {
+        ...state,
+        conversations: state.conversations.filter((c) => c.id !== action.conversationId),
+        threads,
+      };
     }
 
     case 'userUpdated': {

@@ -13,8 +13,10 @@ import { usePresence } from '@/chat/usePresence';
 import { useTyping } from '@/chat/useTyping';
 import { Composer } from '@/components/Composer';
 import { ConversationList } from '@/components/ConversationList';
+import { GroupInfo } from '@/components/GroupInfo';
 import { MessageThread } from '@/components/MessageThread';
 import { NewChat } from '@/components/NewChat';
+import { NewGroup } from '@/components/NewGroup';
 import { ProfileForm } from '@/components/ProfileForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
@@ -53,11 +55,21 @@ function headerStatus(
 export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: ChatShellProps) {
   const status = useConnectionStatus(socket, renewSession);
   const [selectedId, navigate] = useConversationRoute();
-  const { state, send, retry, loadOlder, markRead, openDirect, reloadConversations } = useChat(
-    socket,
-    user.id,
-    selectedId,
-  );
+  const {
+    state,
+    send,
+    retry,
+    loadOlder,
+    markRead,
+    openDirect,
+    createGroup,
+    applyConversation,
+    removeConversation,
+    reloadConversations,
+  } = useChat(socket, user.id, selectedId);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  /** The id of the group whose info panel is open. */
+  const [infoFor, setInfoFor] = useState<string | null>(null);
   const { typing, notifyTyping } = useTyping(socket);
   const contactIds = useMemo(
     () =>
@@ -76,6 +88,14 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
   // The address names a conversation that the list does not have: it does not exist, or it is not yours.
   const notFound = selectedId !== null && state.conversationsLoaded && !selected;
   const open = selectedId !== null;
+  const infoOpen = selected?.type === 'group' && infoFor === selected.id;
+  const senderNames = useMemo(
+    () =>
+      selected?.type === 'group'
+        ? Object.fromEntries(selected.members.map((m) => [m.id, m.displayName]))
+        : undefined,
+    [selected],
+  );
 
   return (
     <div className="flex h-full">
@@ -89,7 +109,20 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
           <span className="text-lg font-semibold tracking-tight">LetsChat</span>
           <StatusBadge status={status} />
         </header>
-        <NewChat onOpen={async (userId) => navigate(await openDirect(userId))} />
+        {creatingGroup ? (
+          <NewGroup
+            onCreate={async (name, memberIds) => {
+              navigate(await createGroup(name, memberIds));
+              setCreatingGroup(false);
+            }}
+            onCancel={() => setCreatingGroup(false)}
+          />
+        ) : (
+          <NewChat
+            onOpen={async (userId) => navigate(await openDirect(userId))}
+            onNewGroup={() => setCreatingGroup(true)}
+          />
+        )}
         <ConversationList
           conversations={state.conversations}
           loaded={state.conversationsLoaded}
@@ -138,7 +171,7 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
         )}
       </aside>
 
-      <main className={`min-w-0 flex-1 flex-col ${open ? 'flex' : 'hidden md:flex'}`}>
+      <main className={`min-w-0 flex-1 flex-col ${open && !infoOpen ? 'flex' : 'hidden md:flex'}`}>
         {selected ? (
           <>
             <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
@@ -156,7 +189,18 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
                   text={headerStatus(selected, user.id, typing[selected.id] ?? [], presence)}
                 />
               </div>
-              <span className="ml-auto md:hidden">
+              {selected.type === 'group' && (
+                <button
+                  type="button"
+                  onClick={() => setInfoFor(infoOpen ? null : selected.id)}
+                  aria-label="Group info"
+                  aria-expanded={infoOpen}
+                  className="ml-auto rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  ⓘ
+                </button>
+              )}
+              <span className={`md:hidden ${selected.type === 'group' ? '' : 'ml-auto'}`}>
                 <StatusBadge status={status} />
               </span>
             </header>
@@ -166,6 +210,7 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               thread={state.threads[selected.id]}
               myUserId={user.id}
               readUpTo={othersReadUpTo(selected, user.id)}
+              senderNames={senderNames}
               onLoadOlder={loadOlder}
               onRetry={(clientId) => retry(selected.id, clientId)}
               onRead={(messageId) => markRead(selected.id, messageId)}
@@ -204,6 +249,22 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
           </div>
         )}
       </main>
+
+      {infoOpen && (
+        <GroupInfo
+          key={selected.id}
+          conversation={selected}
+          myUserId={user.id}
+          presence={presence}
+          onClose={() => setInfoFor(null)}
+          onChanged={applyConversation}
+          onLeft={() => {
+            removeConversation(selected.id);
+            setInfoFor(null);
+            navigate(null);
+          }}
+        />
+      )}
     </div>
   );
 }

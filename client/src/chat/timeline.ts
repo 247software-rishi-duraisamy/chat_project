@@ -5,6 +5,8 @@ const GROUP_GAP_MS = 5 * 60 * 1000;
 
 export type TimelineItem =
   | { kind: 'day'; key: string; label: string }
+  /** A system message, for example "Alice added Bob". It is not part of a group of messages. */
+  | { kind: 'system'; key: string; message: ChatMessage }
   | {
       kind: 'message';
       key: string;
@@ -32,19 +34,29 @@ export function dayLabel(date: Date, now = new Date()): string {
 /** Adds a day label before each new day, and marks the groups of messages of one sender. */
 export function buildTimeline(messages: ChatMessage[], now = new Date()): TimelineItem[] {
   const items: TimelineItem[] = [];
+  let previousDate: Date | null = null;
+  /** The previous message that a new message can join as a group. Null after a system message. */
   let previous: { message: ChatMessage; date: Date } | null = null;
 
   for (const message of messages) {
     const date = new Date(message.createdAt);
-    const newDay = !previous || !sameDay(previous.date, date);
+    const newDay = !previousDate || !sameDay(previousDate, date);
     if (newDay) {
       items.push({ kind: 'day', key: `day:${date.toDateString()}`, label: dayLabel(date, now) });
+    }
+    previousDate = date;
+
+    if (message.type === 'system') {
+      items.push({ kind: 'system', key: `msg:${message.id}`, message });
+      previous = null;
+      continue;
     }
 
     const continuesGroup =
       !newDay &&
-      previous!.message.senderId === message.senderId &&
-      date.getTime() - previous!.date.getTime() <= GROUP_GAP_MS;
+      previous !== null &&
+      previous.message.senderId === message.senderId &&
+      date.getTime() - previous.date.getTime() <= GROUP_GAP_MS;
 
     if (continuesGroup) {
       const last = items.at(-1);

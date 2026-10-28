@@ -14,6 +14,7 @@ import {
 } from '@letschat/shared';
 import { ACCESS_COOKIE } from './auth/cookies.js';
 import type { TokenService } from './auth/tokens.js';
+import type { ChatNotifier } from './chat/notifier.js';
 import { InvalidReplyError, type ChatStore } from './chat/store.js';
 import type { PresenceService } from './presence/service.js';
 
@@ -59,6 +60,25 @@ export async function notifyUserUpdated(
 ): Promise<void> {
   const contacts = await chat.contactIds(user.id);
   if (contacts.length > 0) io.to(contacts.map(userRoom)).emit('user:updated', user);
+}
+
+/**
+ * A notifier that sends live updates over the socket server.
+ * @param io Returns the socket server. A function, because the server can exist after the notifier.
+ */
+export function createSocketNotifier(io: () => ChatServer): ChatNotifier {
+  const to = (userIds: string[]) => io().to(userIds.map(userRoom));
+  return {
+    messageCreated(message, userIds) {
+      if (userIds.length > 0) to(userIds).emit('message:new', message);
+    },
+    conversationChanged(conversationId, userIds) {
+      if (userIds.length > 0) to(userIds).emit('conversation:changed', { conversationId });
+    },
+    conversationRemoved(conversationId, userIds) {
+      if (userIds.length > 0) to(userIds).emit('conversation:removed', { conversationId });
+    },
+  };
 }
 
 export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): ChatServer {

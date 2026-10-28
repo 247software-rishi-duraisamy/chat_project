@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMongoStore } from '../src/auth/mongoStore.js';
-import { notifyUserUpdated } from '../src/socket.js';
+import { createSocketNotifier, notifyUserUpdated } from '../src/socket.js';
 import { useTestDatabase } from './support/mongo.js';
 import { useSocketServer } from './support/socketServer.js';
 
@@ -134,6 +134,27 @@ describe('socket: read receipts, typing, presence and profile updates', () => {
 
       expect(aliceUpdates).toEqual([{ id: bob.id, displayName: 'Robert' }]);
       expect(carolUpdates).toEqual([]);
+    });
+  });
+
+  describe('createSocketNotifier', () => {
+    it('sends group changes and removals to the given users only', async () => {
+      const { alice, bob, carol } = await setup();
+      const aliceChanged = collect(await connected(alice.id), 'conversation:changed');
+      const bobRemoved = collect(await connected(bob.id), 'conversation:removed');
+      const carolChanged = collect(await connected(carol.id), 'conversation:changed');
+      const notifier = createSocketNotifier(() => server.io());
+
+      notifier.conversationChanged('g1', [alice.id]);
+      notifier.conversationRemoved('g1', [bob.id]);
+      notifier.conversationRemoved('g1', []);
+      await waitForLength(aliceChanged, 1);
+      await waitForLength(bobRemoved, 1);
+      await settle();
+
+      expect(aliceChanged).toEqual([{ conversationId: 'g1' }]);
+      expect(bobRemoved).toEqual([{ conversationId: 'g1' }]);
+      expect(carolChanged).toEqual([]);
     });
   });
 });

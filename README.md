@@ -62,19 +62,42 @@ All these endpoints need a login.
 - Search results do not contain emails.
 - A message with a `clientId` that the sender used before in that conversation is not stored again.
 
+## Groups
+
+| Endpoint                                                         | Result                                                         |
+| ---------------------------------------------------------------- | -------------------------------------------------------------- |
+| `POST /api/conversations/group` with `{ "name", "memberIds" }`   | A new group (201). You are the owner.                          |
+| `PATCH /api/conversations/:id` with `{ "name" }`                 | Renames the group                                              |
+| `POST /api/conversations/:id/members` with `{ "userIds" }`       | Adds members                                                   |
+| `DELETE /api/conversations/:id/members/:userId`                  | Removes a member. With your own id, you leave the group (204). |
+| `PATCH /api/conversations/:id/members/:userId` with `{ "role" }` | Sets the role to `admin` or `member`                           |
+
+| Role   | Rename and add members | Remove members            | Change roles |
+| ------ | ---------------------- | ------------------------- | ------------ |
+| owner  | yes                    | everyone except the owner | yes          |
+| admin  | yes                    | normal members only       | no           |
+| member | no                     | no                        | no           |
+
+- A group has at most 256 members. Everyone can leave.
+- When the owner leaves, the oldest admin becomes the owner, or else the oldest member.
+- Each change writes a system message, for example "Alice added Bob". System messages are never unread.
+- Refusals: 403 when your role does not allow the change, 404 for a group of other users, 400 for a direct conversation or invalid input.
+
 ## Real-time messages (Socket.IO)
 
-| Event               | Direction        | Content                                                                                             |
-| ------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
-| `message:send`      | client to server | `{ conversationId, text, clientId, replyToId? }`, reply `{ ok, message }` or `{ ok: false, error }` |
-| `message:new`       | server to client | The stored message, to all tabs of all members, the sender's tabs too                               |
-| `conversation:read` | client to server | `{ conversationId, messageId }`: the user read up to this message                                   |
-| `conversation:read` | server to client | `{ conversationId, userId, lastReadId }`, to all members and the reader's other tabs                |
-| `typing`            | client to server | `{ conversationId, typing }`                                                                        |
-| `typing`            | server to client | `{ conversationId, userId, typing }`, to the other members                                          |
-| `presence:get`      | client to server | A list of user ids (200 max.), reply: the presence of the users who share a conversation with you   |
-| `presence`          | server to client | `{ userId, online, lastSeenAt }`, to the users who share a conversation with that user              |
-| `user:updated`      | server to client | `{ id, displayName }` after a name change, to the users who share a conversation with that user     |
+| Event                  | Direction        | Content                                                                                             |
+| ---------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
+| `message:send`         | client to server | `{ conversationId, text, clientId, replyToId? }`, reply `{ ok, message }` or `{ ok: false, error }` |
+| `message:new`          | server to client | The stored message, to all tabs of all members, the sender's tabs too                               |
+| `conversation:read`    | client to server | `{ conversationId, messageId }`: the user read up to this message                                   |
+| `conversation:read`    | server to client | `{ conversationId, userId, lastReadId }`, to all members and the reader's other tabs                |
+| `typing`               | client to server | `{ conversationId, typing }`                                                                        |
+| `typing`               | server to client | `{ conversationId, userId, typing }`, to the other members                                          |
+| `presence:get`         | client to server | A list of user ids (200 max.), reply: the presence of the users who share a conversation with you   |
+| `presence`             | server to client | `{ userId, online, lastSeenAt }`, to the users who share a conversation with that user              |
+| `conversation:changed` | server to client | `{ conversationId }` after a group change, to all members. The client loads the conversation again. |
+| `conversation:removed` | server to client | `{ conversationId }`, to a member who left or was removed                                           |
+| `user:updated`         | server to client | `{ id, displayName }` after a name change, to the users who share a conversation with that user     |
 
 - The server stores the message before it sends `message:new`.
 - When the client sends the same `clientId` again, the server does not store a second message. It sends the stored message again, and the clients ignore a message id that they already have.
