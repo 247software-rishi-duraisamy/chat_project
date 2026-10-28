@@ -10,6 +10,8 @@ export type MessageType = 'text' | 'system';
 
 export interface ConversationMember extends UserSummary {
   role: MemberRole;
+  /** The newest message that this member has read. Null when the member has read no message. */
+  lastReadId: string | null;
 }
 
 export interface LastMessagePreview {
@@ -31,6 +33,8 @@ export interface ConversationSummary {
   /** The time of the last message, or the creation time when there are no messages. */
   lastActivityAt: string;
   createdAt: string;
+  /** The number of messages from other members after the lastReadId of the user who asks. */
+  unreadCount: number;
 }
 
 export interface Message {
@@ -45,6 +49,14 @@ export interface Message {
   editedAt: string | null;
   deletedAt: string | null;
   createdAt: string;
+}
+
+/** Whether a user is connected now, and when the user was last connected. */
+export interface Presence {
+  userId: string;
+  online: boolean;
+  /** Null when the user is online, or was never seen offline. */
+  lastSeenAt: string | null;
 }
 
 export interface UserSearchResponse {

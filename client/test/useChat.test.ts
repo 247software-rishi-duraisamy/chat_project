@@ -22,26 +22,41 @@ vi.mock('@/lib/chatApi', () => ({
 
 type Ack = (err: Error | null, result?: SendMessageResult) => void;
 
+/**
+ * A socket without a server. serverEmit() gives the hook an event from the server.
+ * emitted records the events without an acknowledgement that the hook sends to the server.
+ */
 function fakeSocket() {
   const emitter = new EventEmitter();
   const sent: { event: string; payload: SendMessagePayload; ack: Ack }[] = [];
+  const emitted: { event: string; payload: unknown }[] = [];
+  const serverEmit = (event: string, ...args: unknown[]) =>
+    EventEmitter.prototype.emit.call(emitter, event, ...args);
   const socket = Object.assign(emitter, {
     timeout: () => ({
       emit: (event: string, payload: SendMessagePayload, ack: Ack) =>
         sent.push({ event, payload, ack }),
     }),
+    emit: (event: string, payload: unknown) => {
+      emitted.push({ event, payload });
+      return true;
+    },
   });
-  return { socket: socket as unknown as ChatSocket & EventEmitter, sent };
+  return { socket: socket as unknown as ChatSocket, sent, emitted, serverEmit };
 }
 
 const conversation: ConversationSummary = {
   id: 'c1',
   type: 'direct',
   name: null,
-  members: [],
+  members: [
+    { id: 'me', displayName: 'Me', role: 'member', lastReadId: null },
+    { id: 'bob', displayName: 'Bob', role: 'member', lastReadId: null },
+  ],
   lastMessage: null,
   lastActivityAt: '2026-01-01T00:00:00.000Z',
   createdAt: '2026-01-01T00:00:00.000Z',
+  unreadCount: 0,
 };
 
 function stored(payload: SendMessagePayload): Message {
@@ -60,12 +75,12 @@ function stored(payload: SendMessagePayload): Message {
 }
 
 async function setup() {
-  const { socket, sent } = fakeSocket();
+  const { socket, sent, emitted, serverEmit } = fakeSocket();
   const hook = renderHook(({ selectedId }) => useChat(socket, 'me', selectedId), {
     initialProps: { selectedId: null as string | null },
   });
   await waitFor(() => expect(hook.result.current.state.conversationsLoaded).toBe(true));
-  return { ...hook, socket, sent };
+  return { ...hook, sent, emitted, serverEmit };
 }
 
 const statuses = (result: { current: ReturnType<typeof useChat> }) =>
@@ -128,12 +143,12 @@ describe('useChat', () => {
   });
 
   it('loads the conversation list again for a message in an unknown conversation', async () => {
-    const { result, socket } = await setup();
+    const { result, serverEmit } = await setup();
     expect(chatApi.listConversations).toHaveBeenCalledTimes(1);
 
     act(
       () =>
-        void socket.emit('message:new', {
+        void serverEmit('message:new', {
           ...stored({ conversationId: 'new', text: 'hi', clientId: 'x' }),
           senderId: 'bob',
         }),
@@ -143,11 +158,11 @@ describe('useChat', () => {
   });
 
   it('loads the list and the open conversation again after a reconnect', async () => {
-    const { rerender, socket } = await setup();
+    const { rerender, serverEmit } = await setup();
     rerender({ selectedId: 'c1' });
     await waitFor(() => expect(chatApi.listMessages).toHaveBeenCalledTimes(1));
 
-    act(() => void socket.emit('connect'));
+    act(() => void serverEmit('connect'));
     await waitFor(() => expect(chatApi.listMessages).toHaveBeenCalledTimes(2));
     expect(chatApi.listConversations).toHaveBeenCalledTimes(2);
   });
@@ -171,5 +186,36 @@ describe('useChat', () => {
     const { result } = renderHook(() => useChat(socket, 'me', null));
 
     await waitFor(() => expect(result.current.state.conversationsError).toBe(true));
+  });
+
+  it('sends a read position once, and only when it moves forward', async () => {
+    const { result, emitted } = await setup();
+    const myLastRead = () =>
+      result.current.state.conversations[0]?.members.find((m) => m.id === 'me')?.lastReadId;
+
+    act(() => result.current.markRead('c1', 'm-0002'));
+    act(() => result.current.markRead('c1', 'm-0002'));
+    act(() => result.current.markRead('c1', 'm-0001'));
+
+    expect(emitted).toEqual([
+      { event: 'conversation:read', payload: { conversationId: 'c1', messageId: 'm-0002' } },
+    ]);
+    expect(myLastRead()).toBe('m-0002');
+  });
+
+  it('applies read positions and display names from the server', async () => {
+    const { result, serverEmit } = await setup();
+    const bob = () => result.current.state.conversations[0]?.members.find((m) => m.id === 'bob');
+
+    act(() => {
+      serverEmit('conversation:read', {
+        conversationId: 'c1',
+        userId: 'bob',
+        lastReadId: 'm-0005',
+      });
+      serverEmit('user:updated', { id: 'bob', displayName: 'Robert' });
+    });
+
+    expect(bob()).toMatchObject({ displayName: 'Robert', lastReadId: 'm-0005' });
   });
 });

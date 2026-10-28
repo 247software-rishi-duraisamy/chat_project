@@ -68,8 +68,8 @@ describe('chat store', () => {
       expect(first?.conversation).toMatchObject({ type: 'direct', name: null, lastMessage: null });
       expect(first?.conversation.members).toEqual(
         expect.arrayContaining([
-          { id: alice.id, displayName: 'Alice', role: 'member' },
-          { id: bob.id, displayName: 'Bob', role: 'member' },
+          { id: alice.id, displayName: 'Alice', role: 'member', lastReadId: null },
+          { id: bob.id, displayName: 'Bob', role: 'member', lastReadId: null },
         ]),
       );
     });

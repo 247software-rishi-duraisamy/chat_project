@@ -5,6 +5,8 @@ const memberSchema = new Schema(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     role: { type: String, enum: ['owner', 'admin', 'member'], required: true },
     joinedAt: { type: Date, required: true, default: Date.now },
+    /** The newest message that the member has read. Messages from others after it are unread. */
+    lastReadId: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
   },
   { _id: false },
 );

@@ -4,12 +4,17 @@ import { shortTime } from '@/chat/format';
 import { splitLinks } from '@/chat/linkify';
 import { isNearBottom } from '@/chat/scroll';
 import { buildTimeline } from '@/chat/timeline';
+import { usePageVisible } from '@/hooks/usePageVisible';
 
 interface MessageThreadProps {
   thread: Thread | undefined;
   myUserId: string;
+  /** Your messages up to this id are read by all other members. */
+  readUpTo: string | null;
   onLoadOlder(): Promise<void>;
   onRetry(clientId: string): void;
+  /** Called with the newest stored message while the reader can see it. */
+  onRead(messageId: string): void;
 }
 
 /**
@@ -17,8 +22,16 @@ interface MessageThreadProps {
  * - Stays at the bottom while the reader is at the bottom.
  * - When the reader scrolled up, a new message shows a "New messages" button instead of a jump.
  * - Older messages load at the top without a change of the reading position.
+ * - The newest message counts as read only at the bottom of a visible page.
  */
-export function MessageThread({ thread, myUserId, onLoadOlder, onRetry }: MessageThreadProps) {
+export function MessageThread({
+  thread,
+  myUserId,
+  readUpTo,
+  onLoadOlder,
+  onRetry,
+  onRead,
+}: MessageThreadProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -29,10 +42,12 @@ export function MessageThread({ thread, myUserId, onLoadOlder, onRetry }: Messag
   // Updated only by scroll events. The layout effect reads atBottomRef, because it runs before the next render.
   const [atBottom, setAtBottom] = useState(true);
   const [seenNewestId, setSeenNewestId] = useState<string | null>(null);
+  const pageVisible = usePageVisible();
 
   const messages = useMemo(() => thread?.messages ?? [], [thread?.messages]);
   const timeline = useMemo(() => buildTimeline(messages), [messages]);
   const newest = messages.at(-1);
+  const newestStoredId = messages.filter((m) => m.status === 'sent').at(-1)?.id;
   const hasOlder = Boolean(thread?.nextCursor);
   const unseen =
     !atBottom && !!newest && newest.senderId !== myUserId && newest.id !== seenNewestId;
@@ -82,6 +97,10 @@ export function MessageThread({ thread, myUserId, onLoadOlder, onRetry }: Messag
       setLoadingOlder(false);
     }
   }
+
+  useEffect(() => {
+    if (atBottom && pageVisible && newestStoredId) onRead(newestStoredId);
+  }, [atBottom, pageVisible, newestStoredId, onRead]);
 
   // Load older messages when the top of the list becomes visible.
   useEffect(() => {
@@ -145,6 +164,7 @@ export function MessageThread({ thread, myUserId, onLoadOlder, onRetry }: Messag
                 mine={item.message.senderId === myUserId}
                 firstInGroup={item.firstInGroup}
                 lastInGroup={item.lastInGroup}
+                read={readUpTo !== null && item.message.id <= readUpTo}
                 onRetry={onRetry}
               />
             ),
@@ -170,10 +190,18 @@ interface MessageBubbleProps {
   mine: boolean;
   firstInGroup: boolean;
   lastInGroup: boolean;
+  read: boolean;
   onRetry(clientId: string): void;
 }
 
-function MessageBubble({ message, mine, firstInGroup, lastInGroup, onRetry }: MessageBubbleProps) {
+function MessageBubble({
+  message,
+  mine,
+  firstInGroup,
+  lastInGroup,
+  read,
+  onRetry,
+}: MessageBubbleProps) {
   const failed = message.status === 'failed';
   const colors = failed
     ? 'bg-rose-600 text-white'
@@ -215,6 +243,15 @@ function MessageBubble({ message, mine, firstInGroup, lastInGroup, onRetry }: Me
           <div className="mt-0.5 text-[11px] text-slate-400">
             {message.status === 'sending' && 'Sending…'}
             {message.status === 'sent' && shortTime(message.createdAt)}
+            {message.status === 'sent' && mine && (
+              <span
+                role="img"
+                aria-label={read ? 'Read' : 'Sent'}
+                className={`ml-1 ${read ? 'text-sky-500' : ''}`}
+              >
+                {read ? '✓✓' : '✓'}
+              </span>
+            )}
             {failed && (
               <button
                 type="button"

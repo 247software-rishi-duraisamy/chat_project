@@ -52,10 +52,42 @@ function toMessage(doc: MessageDoc): Message {
   };
 }
 
-/** Converts conversations to summaries, with one user query for all members. */
-async function toSummaries(docs: ConversationDoc[]): Promise<ConversationSummary[]> {
+/**
+ * Counts the unread messages of the viewer in each conversation, with one query for all conversations.
+ * @returns The count for each conversation id. A conversation without unread messages is not in the map.
+ */
+async function unreadCounts(
+  docs: ConversationDoc[],
+  viewerId: string,
+): Promise<Map<string, number>> {
+  const branches = docs.flatMap((doc) => {
+    const lastRead = doc.members.find((m) => m.userId.toString() === viewerId)?.lastReadId ?? null;
+    const last = doc.lastMessage;
+    // Nothing is newer than the last read message, so this conversation needs no count.
+    if (!last || (lastRead && last.messageId.toString() <= lastRead.toString())) return [];
+    return [
+      lastRead ? { conversationId: doc._id, _id: { $gt: lastRead } } : { conversationId: doc._id },
+    ];
+  });
+  if (branches.length === 0) return new Map();
+
+  const rows = await MessageModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+    { $match: { $or: branches, senderId: { $ne: new mongoose.Types.ObjectId(viewerId) } } },
+    { $group: { _id: '$conversationId', count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((r) => [r._id.toString(), r.count]));
+}
+
+/** Converts conversations to summaries for the viewer, with one user query for all members. */
+async function toSummaries(
+  docs: ConversationDoc[],
+  viewerId: string,
+): Promise<ConversationSummary[]> {
   const memberIds = [...new Set(docs.flatMap((d) => d.members.map((m) => m.userId.toString())))];
-  const users = await UserModel.find({ _id: { $in: memberIds } }, { displayName: 1 }).lean();
+  const [users, unread] = await Promise.all([
+    UserModel.find({ _id: { $in: memberIds } }, { displayName: 1 }).lean(),
+    unreadCounts(docs, viewerId),
+  ]);
   const names = new Map(users.map((u) => [u._id.toString(), u.displayName]));
 
   return docs.map((doc) => ({
@@ -66,6 +98,7 @@ async function toSummaries(docs: ConversationDoc[]): Promise<ConversationSummary
       id: m.userId.toString(),
       displayName: names.get(m.userId.toString()) ?? DELETED_USER,
       role: m.role,
+      lastReadId: m.lastReadId?.toString() ?? null,
     })),
     lastMessage: doc.lastMessage
       ? {
@@ -78,11 +111,12 @@ async function toSummaries(docs: ConversationDoc[]): Promise<ConversationSummary
       : null,
     lastActivityAt: doc.lastActivityAt.toISOString(),
     createdAt: doc.createdAt.toISOString(),
+    unreadCount: unread.get(doc._id.toString()) ?? 0,
   }));
 }
 
-async function toSummary(doc: ConversationDoc): Promise<ConversationSummary> {
-  const [summary] = await toSummaries([doc]);
+async function toSummary(doc: ConversationDoc, viewerId: string): Promise<ConversationSummary> {
+  const [summary] = await toSummaries([doc], viewerId);
   return summary!;
 }
 
@@ -135,14 +169,14 @@ export function createChatStore() {
           { upsert: true, returnDocument: 'after', includeResultMetadata: true },
         ).lean<mongoose.mongo.ModifyResult<ConversationDoc>>();
         return {
-          conversation: await toSummary(result.value!),
+          conversation: await toSummary(result.value!, userId),
           created: !result.lastErrorObject?.updatedExisting,
         };
       } catch (err) {
         // Two parallel upserts: the unique index rejects the second one, so read the conversation that won.
         if (!isDuplicateKey(err)) throw err;
         const existing = await ConversationModel.findOne({ directKey }).lean<ConversationDoc>();
-        return { conversation: await toSummary(existing!), created: false };
+        return { conversation: await toSummary(existing!, userId), created: false };
       }
     },
 
@@ -154,7 +188,7 @@ export function createChatStore() {
       const doc = await ConversationModel.findOne(
         memberFilter(conversationId, userId),
       ).lean<ConversationDoc>();
-      return doc ? toSummary(doc) : null;
+      return doc ? toSummary(doc, userId) : null;
     },
 
     /** The user ids of all members, for the delivery of new messages. */
@@ -173,7 +207,7 @@ export function createChatStore() {
         .sort({ lastActivityAt: -1, _id: -1 })
         .limit(CONVERSATION_LIST_LIMIT)
         .lean<ConversationDoc[]>();
-      return toSummaries(docs);
+      return toSummaries(docs, userId);
     },
 
     /**
@@ -216,22 +250,28 @@ export function createChatStore() {
         return toMessage(existing);
       }
 
-      // The condition stops a slower, older message from replacing a newer last message.
-      await ConversationModel.updateOne(
-        { _id: conversationId, lastActivityAt: { $lte: message.createdAt } },
-        {
-          $set: {
-            lastActivityAt: message.createdAt,
-            lastMessage: {
-              messageId: message._id,
-              senderId: message.senderId,
-              type: message.type,
-              preview: message.text.slice(0, MESSAGE_PREVIEW_LENGTH),
-              createdAt: message.createdAt,
+      await Promise.all([
+        // The condition stops a slower, older message from replacing a newer last message.
+        ConversationModel.updateOne(
+          { _id: conversationId, lastActivityAt: { $lte: message.createdAt } },
+          {
+            $set: {
+              lastActivityAt: message.createdAt,
+              lastMessage: {
+                messageId: message._id,
+                senderId: message.senderId,
+                type: message.type,
+                preview: message.text.slice(0, MESSAGE_PREVIEW_LENGTH),
+                createdAt: message.createdAt,
+              },
             },
           },
-        },
-      );
+        ),
+        // A sender has read the conversation up to the own new message.
+        ConversationModel.updateOne(memberFilter(conversationId, senderId), {
+          $max: { 'members.$.lastReadId': message._id },
+        }),
+      ]);
       return toMessage(message);
     },
 
@@ -255,6 +295,57 @@ export function createChatStore() {
       const hasMore = docs.length > page.limit;
       const messages = docs.slice(0, page.limit).reverse().map(toMessage);
       return { messages, nextCursor: hasMore ? messages[0]!.id : null };
+    },
+
+    /**
+     * Moves the read position of the user forward to the message. It never moves back.
+     * @returns The stored read position, and whether it changed. Null when the user is not a member,
+     * or the message is not in the conversation.
+     */
+    async markRead(
+      conversationId: string,
+      userId: string,
+      messageId: string,
+    ): Promise<{ lastReadId: string; changed: boolean } | null> {
+      if (![conversationId, userId, messageId].every(isObjectId)) return null;
+      if (!(await MessageModel.exists({ _id: messageId, conversationId }))) return null;
+
+      const readId = new mongoose.Types.ObjectId(messageId);
+      const before = await ConversationModel.findOneAndUpdate(
+        memberFilter(conversationId, userId),
+        { $max: { 'members.$.lastReadId': readId } },
+        {
+          returnDocument: 'before',
+          projection: { members: { $elemMatch: { userId: new mongoose.Types.ObjectId(userId) } } },
+        },
+      ).lean<Pick<ConversationDoc, 'members'>>();
+      if (!before) return null;
+
+      const previous = before.members[0]?.lastReadId?.toString() ?? null;
+      const changed = previous === null || readId.toString() > previous;
+      return { lastReadId: changed ? readId.toString() : previous, changed };
+    },
+
+    /** The ids of the users who share at least one conversation with the user. */
+    async contactIds(userId: string): Promise<string[]> {
+      if (!isObjectId(userId)) return [];
+      const ids = await ConversationModel.distinct('members.userId', { 'members.userId': userId });
+      return ids.map(String).filter((id) => id !== userId);
+    },
+
+    /** @returns The last seen time of each user as an ISO string, or null when it is not known. */
+    async lastSeen(userIds: string[]): Promise<Map<string, string | null>> {
+      const valid = userIds.filter(isObjectId);
+      const seen = new Map<string, string | null>(valid.map((id) => [id, null]));
+      if (valid.length === 0) return seen;
+      const docs = await UserModel.find({ _id: { $in: valid } }, { lastSeenAt: 1 }).lean();
+      for (const doc of docs) seen.set(doc._id.toString(), doc.lastSeenAt?.toISOString() ?? null);
+      return seen;
+    },
+
+    async setLastSeen(userId: string, at: Date): Promise<void> {
+      if (!isObjectId(userId)) return;
+      await UserModel.updateOne({ _id: userId }, { $set: { lastSeenAt: at } });
     },
   };
 }

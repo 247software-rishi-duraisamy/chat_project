@@ -1,37 +1,11 @@
-import { createServer, type Server as HttpServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { io as connect, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  SOCKET_UNAUTHORIZED,
-  type ClientToServerEvents,
-  type ServerToClientEvents,
-} from '@letschat/shared';
+import { describe, expect, it } from 'vitest';
+import { SOCKET_UNAUTHORIZED } from '@letschat/shared';
 import { ACCESS_COOKIE } from '../src/auth/cookies.js';
-import { createTokenService } from '../src/auth/tokens.js';
-import { createChatStore } from '../src/chat/store.js';
-import { createSocketServer, type ChatServer } from '../src/socket.js';
-import { testSecrets } from './support/testApp.js';
-
-type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+import { useSocketServer, type ClientSocket } from './support/socketServer.js';
 
 describe('socket server', () => {
-  const tokens = createTokenService(testSecrets);
-  let httpServer: HttpServer;
-  let io: ChatServer;
-  let url: string;
-  const clients: ClientSocket[] = [];
-
-  function client(cookie?: string): ClientSocket {
-    const socket: ClientSocket = connect(url, {
-      autoConnect: false,
-      reconnection: false,
-      transports: ['websocket'],
-      extraHeaders: cookie ? { Cookie: cookie } : {},
-    });
-    clients.push(socket);
-    return socket;
-  }
+  const server = useSocketServer('socket_auth');
+  const { tokens, client } = server;
 
   function connectError(socket: ClientSocket): Promise<Error> {
     return new Promise((resolve) => {
@@ -39,18 +13,6 @@ describe('socket server', () => {
       socket.connect();
     });
   }
-
-  beforeEach(async () => {
-    httpServer = createServer();
-    io = createSocketServer(httpServer, { clientOrigin: '*', tokens, chat: createChatStore() });
-    await new Promise<void>((resolve) => httpServer.listen(0, resolve));
-    url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
-  });
-
-  afterEach(async () => {
-    clients.splice(0).forEach((c) => c.disconnect());
-    await io.close();
-  });
 
   it('rejects a connection without an access token', async () => {
     const err = await connectError(client());

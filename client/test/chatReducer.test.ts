@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationSummary, Message } from '@letschat/shared';
-import { chatReducer, initialChatState, type ChatState } from '@/chat/chatReducer';
+import { chatReducer, createChatState, type ChatState } from '@/chat/chatReducer';
 
 const ME = 'me';
 const C1 = 'c1';
@@ -11,10 +11,14 @@ function conversation(id: string, lastActivityAt: string): ConversationSummary {
     id,
     type: 'direct',
     name: null,
-    members: [],
+    members: [
+      { id: ME, displayName: 'Me', role: 'member', lastReadId: null },
+      { id: 'bob', displayName: 'Bob', role: 'member', lastReadId: null },
+    ],
     lastMessage: null,
     lastActivityAt,
     createdAt: lastActivityAt,
+    unreadCount: 0,
   };
 }
 
@@ -38,7 +42,7 @@ function message(text: string, extra: Partial<Message> = {}): Message {
 }
 
 function withThread(messages: Message[], nextCursor: string | null = null): ChatState {
-  const state = chatReducer(initialChatState, {
+  const state = chatReducer(createChatState(ME), {
     type: 'conversationsLoaded',
     conversations: [
       conversation(C1, '2026-01-01T00:00:00.000Z'),
@@ -59,7 +63,7 @@ const order = (state: ChatState) => state.conversations.map((c) => c.id);
 
 describe('chatReducer', () => {
   it('sorts the loaded conversations by the newest activity', () => {
-    const state = chatReducer(initialChatState, {
+    const state = chatReducer(createChatState(ME), {
       type: 'conversationsLoaded',
       conversations: [
         conversation(C1, '2026-01-01T00:00:00.000Z'),
@@ -225,10 +229,94 @@ describe('chatReducer', () => {
   });
 
   it('records a failed list load, and clears the error after a successful load', () => {
-    let state = chatReducer(initialChatState, { type: 'conversationsFailed' });
+    let state = chatReducer(createChatState(ME), { type: 'conversationsFailed' });
     expect(state).toMatchObject({ conversationsLoaded: false, conversationsError: true });
 
     state = chatReducer(state, { type: 'conversationsLoaded', conversations: [] });
     expect(state).toMatchObject({ conversationsLoaded: true, conversationsError: false });
+  });
+
+  describe('read state and unread counts', () => {
+    const c1 = (state: ChatState) => state.conversations.find((c) => c.id === C1)!;
+    const lastReadOf = (state: ChatState, userId: string) =>
+      c1(state).members.find((m) => m.id === userId)?.lastReadId;
+
+    it('counts a new message from another member, but not your own message or a repeat', () => {
+      let state = withThread([]);
+      const fromBob = message('hi');
+      state = chatReducer(state, { type: 'messageReceived', message: fromBob });
+      state = chatReducer(state, { type: 'messageReceived', message: fromBob });
+      state = chatReducer(state, {
+        type: 'messageReceived',
+        message: message('mine', { senderId: ME }),
+      });
+
+      expect(c1(state).unreadCount).toBe(1);
+    });
+
+    it('lowers the unread count when you read, using the loaded messages', () => {
+      const [a, b, c] = [message('a'), message('b'), message('c')];
+      let state = withThread([a, b, c]);
+      state = chatReducer(state, {
+        type: 'conversationsLoaded',
+        conversations: [
+          { ...c1(state), unreadCount: 3, lastMessage: { ...c1(state).lastMessage!, id: c.id } },
+        ],
+      });
+
+      state = chatReducer(state, {
+        type: 'conversationRead',
+        conversationId: C1,
+        userId: ME,
+        lastReadId: b.id,
+      });
+      expect(c1(state).unreadCount).toBe(1);
+      state = chatReducer(state, {
+        type: 'conversationRead',
+        conversationId: C1,
+        userId: ME,
+        lastReadId: c.id,
+      });
+      expect(c1(state).unreadCount).toBe(0);
+    });
+
+    it('moves the read position of a member forward, never back', () => {
+      const [a, b] = [message('a'), message('b')];
+      let state = withThread([a, b]);
+      state = chatReducer(state, {
+        type: 'conversationRead',
+        conversationId: C1,
+        userId: 'bob',
+        lastReadId: b.id,
+      });
+      state = chatReducer(state, {
+        type: 'conversationRead',
+        conversationId: C1,
+        userId: 'bob',
+        lastReadId: a.id,
+      });
+
+      expect(lastReadOf(state, 'bob')).toBe(b.id);
+    });
+
+    it('treats a new message as read by its sender', () => {
+      let state = withThread([]);
+      const mine = message('mine', { senderId: ME });
+      state = chatReducer(state, { type: 'messageReceived', message: mine });
+
+      expect(lastReadOf(state, ME)).toBe(mine.id);
+    });
+
+    it('changes the display name of a user in all conversations', () => {
+      let state = withThread([]);
+      state = chatReducer(state, {
+        type: 'userUpdated',
+        user: { id: 'bob', displayName: 'Robert' },
+      });
+
+      expect(
+        state.conversations.map((c) => c.members.find((m) => m.id === 'bob')?.displayName),
+      ).toEqual(['Robert', 'Robert']);
+    });
   });
 });

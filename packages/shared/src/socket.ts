@@ -1,4 +1,4 @@
-import type { Message } from './chat.js';
+import type { Message, Presence, UserSummary } from './chat.js';
 
 export interface SendMessagePayload {
   conversationId: string;
@@ -8,6 +8,27 @@ export interface SendMessagePayload {
   replyToId?: string;
 }
 
+export interface ReadPayload {
+  conversationId: string;
+  /** The newest message that the user has read. The server ignores a value older than the stored one. */
+  messageId: string;
+}
+
+export interface ReadEvent {
+  conversationId: string;
+  userId: string;
+  lastReadId: string;
+}
+
+export interface TypingPayload {
+  conversationId: string;
+  typing: boolean;
+}
+
+export interface TypingEvent extends TypingPayload {
+  userId: string;
+}
+
 export type SendMessageResult = { ok: true; message: Message } | { ok: false; error: string };
 
 /** Events that the server sends to a client. */
@@ -15,12 +36,31 @@ export interface ServerToClientEvents {
   'server:welcome': (payload: { socketId: string; userId: string; serverTime: string }) => void;
   /** A new message in a conversation of the user. The sender's other tabs get it too. */
   'message:new': (message: Message) => void;
+  /** A member read messages. The members and the reader's other tabs get it. */
+  'conversation:read': (event: ReadEvent) => void;
+  /** Another member started or stopped typing. */
+  typing: (event: TypingEvent) => void;
+  /** A user who shares a conversation with you went online or offline. */
+  presence: (presence: Presence) => void;
+  /** A user who shares a conversation with you changed the display name. */
+  'user:updated': (user: UserSummary) => void;
 }
 
 /** Events that a client sends to the server. */
 export interface ClientToServerEvents {
   'client:ping': (ack: (payload: { serverTime: string }) => void) => void;
   'message:send': (payload: SendMessagePayload, ack: (result: SendMessageResult) => void) => void;
+  'conversation:read': (payload: ReadPayload) => void;
+  typing: (payload: TypingPayload) => void;
+  /** The presence of users who share a conversation with you. Other users are left out. */
+  'presence:get': (userIds: string[], ack: (presence: Presence[]) => void) => void;
 }
 
 export const CLIENT_ID_MAX_LENGTH = 64;
+
+/** A typing client sends `typing: true` again after this time, while the user still types. */
+export const TYPING_REPEAT_MS = 3000;
+/** A typing indicator disappears after this time without a new `typing: true`. */
+export const TYPING_TIMEOUT_MS = 5000;
+/** The most user ids in one presence:get request. */
+export const PRESENCE_QUERY_MAX = 200;

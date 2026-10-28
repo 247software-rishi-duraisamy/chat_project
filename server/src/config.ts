@@ -8,6 +8,7 @@ const schema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(4000),
     MONGO_URI: z.string().default('mongodb://localhost:27018/letschat'),
+    REDIS_URL: z.string().default('redis://localhost:6380'),
     CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
     JWT_ACCESS_SECRET: secret('JWT_ACCESS_SECRET'),
     JWT_REFRESH_SECRET: secret('JWT_REFRESH_SECRET'),

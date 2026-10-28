@@ -1,7 +1,16 @@
-import { useState } from 'react';
-import type { PublicUser } from '@letschat/shared';
-import { avatarColor, conversationTitle, initials } from '@/chat/format';
+import { useEffect, useMemo, useState } from 'react';
+import type { ConversationSummary, Presence, PublicUser } from '@letschat/shared';
+import {
+  avatarColor,
+  conversationTitle,
+  initials,
+  lastSeenLabel,
+  othersReadUpTo,
+  typingLabel,
+} from '@/chat/format';
 import { useChat } from '@/chat/useChat';
+import { usePresence } from '@/chat/usePresence';
+import { useTyping } from '@/chat/useTyping';
 import { Composer } from '@/components/Composer';
 import { ConversationList } from '@/components/ConversationList';
 import { MessageThread } from '@/components/MessageThread';
@@ -19,15 +28,49 @@ interface ChatShellProps {
   renewSession(): Promise<boolean>;
 }
 
+const APP_TITLE = 'LetsChat';
+
+/** The line under the conversation name: who types, or the presence of the other person. */
+function headerStatus(
+  conversation: ConversationSummary,
+  myUserId: string,
+  typists: string[],
+  presence: Record<string, Presence>,
+): string | null {
+  const direct = conversation.type === 'direct';
+  const names = typists.map(
+    (id) => conversation.members.find((m) => m.id === id)?.displayName ?? 'Someone',
+  );
+  const typing = typingLabel(names, direct);
+  if (typing) return typing;
+  if (!direct) return `${conversation.members.length} members`;
+  const other = conversation.members.find((m) => m.id !== myUserId);
+  const status = other ? presence[other.id] : undefined;
+  if (!status) return null;
+  return status.online ? 'online' : lastSeenLabel(status.lastSeenAt);
+}
+
 export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: ChatShellProps) {
   const status = useConnectionStatus(socket, renewSession);
   const [selectedId, navigate] = useConversationRoute();
-  const { state, send, retry, loadOlder, openDirect, reloadConversations } = useChat(
+  const { state, send, retry, loadOlder, markRead, openDirect, reloadConversations } = useChat(
     socket,
     user.id,
     selectedId,
   );
+  const { typing, notifyTyping } = useTyping(socket);
+  const contactIds = useMemo(
+    () =>
+      state.conversations.flatMap((c) => c.members.map((m) => m.id)).filter((id) => id !== user.id),
+    [state.conversations, user.id],
+  );
+  const presence = usePresence(socket, contactIds);
   const [editingProfile, setEditingProfile] = useState(false);
+
+  const totalUnread = state.conversations.reduce((sum, c) => sum + c.unreadCount, 0);
+  useEffect(() => {
+    document.title = totalUnread > 0 ? `(${totalUnread}) ${APP_TITLE}` : APP_TITLE;
+  }, [totalUnread]);
 
   const selected = state.conversations.find((c) => c.id === selectedId) ?? null;
   // The address names a conversation that the list does not have: it does not exist, or it is not yours.
@@ -55,6 +98,8 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
           selectedId={selectedId}
           myUserId={user.id}
           onSelect={navigate}
+          typing={typing}
+          presence={presence}
         />
         {editingProfile ? (
           <ProfileForm
@@ -105,7 +150,12 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               >
                 ←
               </button>
-              <h1 className="truncate font-semibold">{conversationTitle(selected, user.id)}</h1>
+              <div className="min-w-0">
+                <h1 className="truncate font-semibold">{conversationTitle(selected, user.id)}</h1>
+                <HeaderStatus
+                  text={headerStatus(selected, user.id, typing[selected.id] ?? [], presence)}
+                />
+              </div>
               <span className="ml-auto md:hidden">
                 <StatusBadge status={status} />
               </span>
@@ -115,10 +165,16 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               key={selected.id}
               thread={state.threads[selected.id]}
               myUserId={user.id}
+              readUpTo={othersReadUpTo(selected, user.id)}
               onLoadOlder={loadOlder}
               onRetry={(clientId) => retry(selected.id, clientId)}
+              onRead={(messageId) => markRead(selected.id, messageId)}
             />
-            <Composer key={`composer:${selected.id}`} onSend={send} />
+            <Composer
+              key={`composer:${selected.id}`}
+              onSend={send}
+              onTyping={(text) => notifyTyping(selected.id, text)}
+            />
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -149,5 +205,19 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
         )}
       </main>
     </div>
+  );
+}
+
+function HeaderStatus({ text }: { text: string | null }) {
+  if (!text) return null;
+  const highlighted = text === 'online' || text.endsWith('typing…');
+  return (
+    <p
+      className={`truncate text-xs ${
+        highlighted ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
+      }`}
+    >
+      {text}
+    </p>
   );
 }

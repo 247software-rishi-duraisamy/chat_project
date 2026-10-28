@@ -1,65 +1,17 @@
-import { createServer, type Server as HttpServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { io as connect, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type {
-  ClientToServerEvents,
-  Message,
-  SendMessagePayload,
-  ServerToClientEvents,
-} from '@letschat/shared';
-import { ACCESS_COOKIE } from '../src/auth/cookies.js';
+import { describe, expect, it } from 'vitest';
+import type { Message, SendMessagePayload } from '@letschat/shared';
 import { createMongoStore } from '../src/auth/mongoStore.js';
-import { createTokenService } from '../src/auth/tokens.js';
-import { createChatStore } from '../src/chat/store.js';
-import { createSocketServer, type ChatServer } from '../src/socket.js';
 import { useTestDatabase } from './support/mongo.js';
-import { testSecrets } from './support/testApp.js';
-
-type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+import { useSocketServer, type ClientSocket } from './support/socketServer.js';
 
 describe('socket chat', () => {
   useTestDatabase('socket_chat');
-  const tokens = createTokenService(testSecrets);
+  const server = useSocketServer('socket_chat');
+  const { chat, connected } = server;
   const users = createMongoStore();
-  const chat = createChatStore();
-  let httpServer: HttpServer;
-  let io: ChatServer;
-  let url: string;
-  const clients: ClientSocket[] = [];
-
-  beforeEach(async () => {
-    httpServer = createServer();
-    io = createSocketServer(httpServer, { clientOrigin: '*', tokens, chat });
-    await new Promise<void>((resolve) => httpServer.listen(0, resolve));
-    url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
-  });
-
-  afterEach(async () => {
-    clients.splice(0).forEach((c) => c.disconnect());
-    await io.close();
-  });
-
-  async function connected(userId: string): Promise<ClientSocket> {
-    const socket: ClientSocket = connect(url, {
-      reconnection: false,
-      transports: ['websocket'],
-      extraHeaders: { Cookie: `${ACCESS_COOKIE}=${tokens.signAccess(userId)}` },
-    });
-    clients.push(socket);
-    await new Promise<void>((resolve, reject) => {
-      socket.on('connect', resolve);
-      socket.on('connect_error', reject);
-    });
-    return socket;
-  }
 
   /** Collects the message:new events that a socket gets. */
-  function inbox(socket: ClientSocket): Message[] {
-    const received: Message[] = [];
-    socket.on('message:new', (m) => received.push(m));
-    return received;
-  }
+  const inbox = (socket: ClientSocket): Message[] => server.collect(socket, 'message:new');
 
   async function setup() {
     const [alice, bob, carol] = await Promise.all(

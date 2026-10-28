@@ -32,6 +32,7 @@ The server reads these environment variables. The server does not start without 
 | `JWT_REFRESH_SECRET` | none, required, different from above |
 | `PORT`               | `4000`                               |
 | `MONGO_URI`          | `mongodb://localhost:27018/letschat` |
+| `REDIS_URL`          | `redis://localhost:6380`             |
 | `CLIENT_ORIGIN`      | `http://localhost:5173`              |
 | `BCRYPT_ROUNDS`      | `12`                                 |
 
@@ -63,14 +64,30 @@ All these endpoints need a login.
 
 ## Real-time messages (Socket.IO)
 
-| Event          | Direction        | Content                                                                                             |
-| -------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
-| `message:send` | client to server | `{ conversationId, text, clientId, replyToId? }`, reply `{ ok, message }` or `{ ok: false, error }` |
-| `message:new`  | server to client | The stored message, to all tabs of all members, the sender's tabs too                               |
+| Event               | Direction        | Content                                                                                             |
+| ------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
+| `message:send`      | client to server | `{ conversationId, text, clientId, replyToId? }`, reply `{ ok, message }` or `{ ok: false, error }` |
+| `message:new`       | server to client | The stored message, to all tabs of all members, the sender's tabs too                               |
+| `conversation:read` | client to server | `{ conversationId, messageId }`: the user read up to this message                                   |
+| `conversation:read` | server to client | `{ conversationId, userId, lastReadId }`, to all members and the reader's other tabs                |
+| `typing`            | client to server | `{ conversationId, typing }`                                                                        |
+| `typing`            | server to client | `{ conversationId, userId, typing }`, to the other members                                          |
+| `presence:get`      | client to server | A list of user ids (200 max.), reply: the presence of the users who share a conversation with you   |
+| `presence`          | server to client | `{ userId, online, lastSeenAt }`, to the users who share a conversation with that user              |
+| `user:updated`      | server to client | `{ id, displayName }` after a name change, to the users who share a conversation with that user     |
 
 - The server stores the message before it sends `message:new`.
 - When the client sends the same `clientId` again, the server does not store a second message. It sends the stored message again, and the clients ignore a message id that they already have.
 - After a reconnect, the client loads the conversation list and the open conversation again.
+
+## Read receipts, typing and presence
+
+- Each member has a read position (`lastReadId`). It only moves forward. Sending a message moves the sender's position to that message.
+- The unread count of a conversation is the number of messages from other members after your read position. The server counts it for all conversations with one query.
+- The client reports a read only when the conversation is at the bottom and the browser tab is visible.
+- A typing client sends `typing: true` at most every 3 seconds. A typing indicator disappears after 5 seconds without a new signal.
+- Redis records the open connections of each user. A user is online while at least one tab is connected. The server waits 5 seconds before it reports offline, so a page reload does not show the user as offline.
+- If Redis is down, chat works, but presence is off. The server logs one warning for each outage.
 
 ## Client addresses
 
@@ -79,7 +96,7 @@ All these endpoints need a login.
 
 ## Tests and MongoDB
 
-The integration tests (`server/test/*.integration.test.ts`) need the Docker MongoDB (`npm run infra:up`). Each test file uses its own database, `letschat_test_<name>`, and deletes it at the end.
+The integration tests (`server/test/*.integration.test.ts`) and the socket tests need the Docker MongoDB and Redis (`npm run infra:up`). Each test file uses its own database, `letschat_test_<name>`, and deletes it at the end. In Redis, each test file uses keys that start with `letschat_test_<name>:`, and deletes them.
 
 ## Verification
 

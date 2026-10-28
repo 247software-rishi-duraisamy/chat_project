@@ -5,14 +5,17 @@ import { z } from 'zod';
 import {
   CLIENT_ID_MAX_LENGTH,
   MESSAGE_MAX_LENGTH,
+  PRESENCE_QUERY_MAX,
   SOCKET_UNAUTHORIZED,
   type ClientToServerEvents,
   type SendMessageResult,
   type ServerToClientEvents,
+  type UserSummary,
 } from '@letschat/shared';
 import { ACCESS_COOKIE } from './auth/cookies.js';
 import type { TokenService } from './auth/tokens.js';
 import { InvalidReplyError, type ChatStore } from './chat/store.js';
+import type { PresenceService } from './presence/service.js';
 
 interface SocketData {
   userId: string;
@@ -24,6 +27,7 @@ export interface SocketDeps {
   clientOrigin: string;
   tokens: TokenService;
   chat: ChatStore;
+  presence: PresenceService;
 }
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i);
@@ -35,11 +39,30 @@ const sendMessageSchema = z.object({
   replyToId: objectId.optional(),
 });
 
+const readSchema = z.object({ conversationId: objectId, messageId: objectId });
+const typingSchema = z.object({ conversationId: objectId, typing: z.boolean() });
+const presenceQuerySchema = z.array(objectId).max(PRESENCE_QUERY_MAX);
+
 /** Each socket joins the room of its user, so that a message reaches every tab of every member. */
 const userRoom = (userId: string) => `user:${userId}`;
 
+/**
+ * Sends a changed display name to the users who share a conversation with the user.
+ * @param io The socket server.
+ * @param chat The chat store, for the contacts of the user.
+ * @param user The user with the new display name.
+ */
+export async function notifyUserUpdated(
+  io: ChatServer,
+  chat: ChatStore,
+  user: UserSummary,
+): Promise<void> {
+  const contacts = await chat.contactIds(user.id);
+  if (contacts.length > 0) io.to(contacts.map(userRoom)).emit('user:updated', user);
+}
+
 export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): ChatServer {
-  const { tokens, chat } = deps;
+  const { tokens, chat, presence } = deps;
   const io: ChatServer = new Server(httpServer, {
     cors: { origin: deps.clientOrigin, credentials: true },
   });
@@ -53,9 +76,22 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
     next();
   });
 
+  presence.onChange((change, contactIds) => {
+    io.to(contactIds.map(userRoom)).emit('presence', change);
+  });
+
+  /** Presence is not necessary for chat, so a Redis failure only gives a warning. */
+  const logPresenceError = (action: string, userId: string) => (err: unknown) => {
+    console.warn(`[presence] ${action} failed for user ${userId}:`, (err as Error).message);
+  };
+
   io.on('connection', (socket) => {
     const { userId } = socket.data;
     void socket.join(userRoom(userId));
+    presence.connected(userId, socket.id).catch(logPresenceError('connect', userId));
+    socket.on('disconnect', () => {
+      presence.disconnected(userId, socket.id).catch(logPresenceError('disconnect', userId));
+    });
 
     socket.emit('server:welcome', {
       socketId: socket.id,
@@ -87,6 +123,52 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
         if (err instanceof InvalidReplyError) return reply({ ok: false, error: err.message });
         console.error('[socket] message:send failed:', err);
         reply({ ok: false, error: 'Could not send the message' });
+      }
+    });
+
+    socket.on('conversation:read', async (payload) => {
+      const parsed = readSchema.safeParse(payload);
+      if (!parsed.success) return;
+      const { conversationId, messageId } = parsed.data;
+      try {
+        const result = await chat.markRead(conversationId, userId, messageId);
+        if (!result?.changed) return;
+        const members = await chat.memberIds(conversationId);
+        io.to(members.map(userRoom)).emit('conversation:read', {
+          conversationId,
+          userId,
+          lastReadId: result.lastReadId,
+        });
+      } catch (err) {
+        console.error(`[socket] conversation:read failed for ${conversationId}:`, err);
+      }
+    });
+
+    socket.on('typing', async (payload) => {
+      const parsed = typingSchema.safeParse(payload);
+      if (!parsed.success) return;
+      const { conversationId, typing } = parsed.data;
+      try {
+        const members = await chat.memberIds(conversationId);
+        if (!members.includes(userId)) return;
+        const others = members.filter((id) => id !== userId);
+        if (others.length > 0) {
+          io.to(others.map(userRoom)).emit('typing', { conversationId, userId, typing });
+        }
+      } catch (err) {
+        console.error(`[socket] typing failed for ${conversationId}:`, err);
+      }
+    });
+
+    socket.on('presence:get', async (userIds, ack) => {
+      if (typeof ack !== 'function') return;
+      const parsed = presenceQuerySchema.safeParse(userIds);
+      if (!parsed.success) return ack([]);
+      try {
+        ack(await presence.get(userId, parsed.data));
+      } catch (err) {
+        logPresenceError('get', userId)(err);
+        ack([]);
       }
     });
   });

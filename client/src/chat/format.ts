@@ -44,3 +44,41 @@ export function avatarColor(id: string): string {
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]!;
 }
+
+const timeOfDay = (date: Date) =>
+  date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** For example "last seen today at 14:32". Null means that the time is not known. */
+export function lastSeenLabel(iso: string | null, now = new Date()): string {
+  if (!iso) return 'offline';
+  const date = new Date(iso);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === now.toDateString()) return `last seen today at ${timeOfDay(date)}`;
+  if (date.toDateString() === yesterday.toDateString()) {
+    return `last seen yesterday at ${timeOfDay(date)}`;
+  }
+  return `last seen ${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+}
+
+/**
+ * The text for the people who type. A direct conversation has only one other person, so it needs no name.
+ * @returns Null when nobody types.
+ */
+export function typingLabel(names: string[], direct: boolean): string | null {
+  if (names.length === 0) return null;
+  if (direct) return 'typing…';
+  if (names.length === 1) return `${names[0]} is typing…`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+  return `${names.length} people are typing…`;
+}
+
+/**
+ * The newest message that all other members have read. Your messages up to this id show as read.
+ * @returns Null when at least one other member has read nothing.
+ */
+export function othersReadUpTo(conversation: ConversationSummary, myUserId: string): string | null {
+  const positions = conversation.members.filter((m) => m.id !== myUserId).map((m) => m.lastReadId);
+  if (positions.length === 0 || positions.includes(null)) return null;
+  return (positions as string[]).reduce((oldest, id) => (id < oldest ? id : oldest));
+}

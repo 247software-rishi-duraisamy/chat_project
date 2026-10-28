@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { avatarColor, conversationTitle, initials } from '@/chat/format';
+import type { ConversationSummary } from '@letschat/shared';
+import {
+  avatarColor,
+  conversationTitle,
+  initials,
+  lastSeenLabel,
+  othersReadUpTo,
+  typingLabel,
+} from '@/chat/format';
 
 describe('format', () => {
   it('gives the same avatar colour to the same id, and different colours to different ids', () => {
@@ -19,13 +27,50 @@ describe('format', () => {
       type: 'direct' as const,
       name: null,
       members: [
-        { id: 'me', displayName: 'Me', role: 'member' as const },
-        { id: 'bob', displayName: 'Bob', role: 'member' as const },
+        { id: 'me', displayName: 'Me', role: 'member' as const, lastReadId: null },
+        { id: 'bob', displayName: 'Bob', role: 'member' as const, lastReadId: null },
       ],
       lastMessage: null,
       lastActivityAt: '',
       createdAt: '',
+      unreadCount: 0,
     };
     expect(conversationTitle(conversation, 'me')).toBe('Bob');
+  });
+
+  it('says when a user was last seen', () => {
+    const now = new Date(2026, 9, 28, 15, 0);
+    expect(lastSeenLabel(new Date(2026, 9, 28, 9, 5).toISOString(), now)).toMatch(
+      /^last seen today at /,
+    );
+    expect(lastSeenLabel(new Date(2026, 9, 27, 22, 0).toISOString(), now)).toMatch(
+      /^last seen yesterday at /,
+    );
+    expect(lastSeenLabel(new Date(2026, 9, 3).toISOString(), now)).toMatch(/^last seen .*3/);
+    expect(lastSeenLabel(null, now)).toBe('offline');
+  });
+
+  it('names the people who type', () => {
+    expect(typingLabel([], true)).toBeNull();
+    expect(typingLabel(['Alice'], true)).toBe('typing…');
+    expect(typingLabel(['Alice'], false)).toBe('Alice is typing…');
+    expect(typingLabel(['Alice', 'Bob'], false)).toBe('Alice and Bob are typing…');
+    expect(typingLabel(['Alice', 'Bob', 'Carol'], false)).toBe('3 people are typing…');
+  });
+
+  it('finds the newest message that all other members have read', () => {
+    const member = (id: string, lastReadId: string | null) => ({
+      id,
+      displayName: id,
+      role: 'member' as const,
+      lastReadId,
+    });
+    const group = (members: ConversationSummary['members']) => ({ members }) as ConversationSummary;
+
+    expect(othersReadUpTo(group([member('me', 'm9'), member('bob', 'm5')]), 'me')).toBe('m5');
+    expect(
+      othersReadUpTo(group([member('me', null), member('bob', 'm5'), member('carol', 'm3')]), 'me'),
+    ).toBe('m3');
+    expect(othersReadUpTo(group([member('me', 'm9'), member('bob', null)]), 'me')).toBeNull();
   });
 });

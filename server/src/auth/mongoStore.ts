@@ -6,6 +6,8 @@ const userSchema = new Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     displayName: { type: String, required: true, trim: true },
     passwordHash: { type: String, required: true },
+    /** The time when the last connection of the user closed. */
+    lastSeenAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

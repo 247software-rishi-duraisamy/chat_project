@@ -1,8 +1,11 @@
 import {
   MESSAGE_PREVIEW_LENGTH,
+  type ConversationMember,
   type ConversationSummary,
   type Message,
   type MessagePage,
+  type ReadEvent,
+  type UserSummary,
 } from '@letschat/shared';
 
 export type MessageStatus = 'sent' | 'sending' | 'failed';
@@ -19,6 +22,7 @@ export interface Thread {
 }
 
 export interface ChatState {
+  myUserId: string;
   conversations: ConversationSummary[];
   conversationsLoaded: boolean;
   /** True when the last load of the conversation list failed. */
@@ -42,14 +46,20 @@ export type ChatAction =
     }
   | { type: 'messageFailed'; conversationId: string; clientId: string }
   /** A stored message: the acknowledgement of a send, or a message:new event. */
-  | { type: 'messageReceived'; message: Message };
+  | { type: 'messageReceived'; message: Message }
+  /** A member read the conversation up to lastReadId. The member can be you. */
+  | ({ type: 'conversationRead' } & ReadEvent)
+  | { type: 'userUpdated'; user: UserSummary };
 
-export const initialChatState: ChatState = {
-  conversations: [],
-  conversationsLoaded: false,
-  conversationsError: false,
-  threads: {},
-};
+export function createChatState(myUserId: string): ChatState {
+  return {
+    myUserId,
+    conversations: [],
+    conversationsLoaded: false,
+    conversationsError: false,
+    threads: {},
+  };
+}
 
 const emptyThread: Thread = { messages: [], nextCursor: null, loaded: false };
 
@@ -73,6 +83,41 @@ function normalize(messages: ChatMessage[]): ChatMessage[] {
 
 const asSent = (m: Message): ChatMessage => ({ ...m, status: 'sent' });
 
+/** True when the message is at or before the read position. Ids sort in time order. */
+const isRead = (messageId: string, lastReadId: string | null) =>
+  lastReadId !== null && messageId <= lastReadId;
+
+/** Moves the read position of one member forward. It never moves back. */
+function withReadPosition(
+  members: ConversationMember[],
+  userId: string,
+  messageId: string,
+): ConversationMember[] {
+  return members.map((m) =>
+    m.id === userId && !isRead(messageId, m.lastReadId) ? { ...m, lastReadId: messageId } : m,
+  );
+}
+
+const myReadPosition = (conversation: ConversationSummary, myUserId: string) =>
+  conversation.members.find((m) => m.id === myUserId)?.lastReadId ?? null;
+
+/**
+ * The unread count after you read up to lastReadId. The loaded messages give the exact count.
+ * Without loaded messages, the count stays, because the client cannot count what it does not have.
+ */
+function unreadAfterRead(
+  conversation: ConversationSummary,
+  thread: Thread | undefined,
+  myUserId: string,
+  lastReadId: string,
+): number {
+  if (!conversation.lastMessage || isRead(conversation.lastMessage.id, lastReadId)) return 0;
+  if (!thread?.loaded) return conversation.unreadCount;
+  return thread.messages.filter(
+    (m) => m.status === 'sent' && m.senderId !== myUserId && !isRead(m.id, lastReadId),
+  ).length;
+}
+
 /** True for the local copy of a stored message. */
 const isLocalCopy = (m: ChatMessage, stored: Message) =>
   m.status !== 'sent' && m.clientId === stored.clientId && m.senderId === stored.senderId;
@@ -84,11 +129,25 @@ function updateThread(state: ChatState, id: string, change: (t: Thread) => Threa
   };
 }
 
-function withLastMessage(state: ChatState, message: Message): ChatState {
+/** Updates the conversation for a stored message: the unread count, the read positions and the last message. */
+function withMessage(state: ChatState, message: Message): ChatState {
   const conversations = state.conversations.map((c) => {
-    if (c.id !== message.conversationId || message.createdAt < c.lastActivityAt) return c;
-    return {
+    if (c.id !== message.conversationId) return c;
+    // A message that the client already has (a resend, or an acknowledgement and an event) is not new.
+    const isNew = !c.lastMessage || message.id > c.lastMessage.id;
+    const unread =
+      isNew &&
+      message.senderId !== state.myUserId &&
+      !isRead(message.id, myReadPosition(c, state.myUserId));
+    const updated: ConversationSummary = {
       ...c,
+      // A sender has read the conversation up to the own message.
+      members: withReadPosition(c.members, message.senderId, message.id),
+      unreadCount: c.unreadCount + (unread ? 1 : 0),
+    };
+    if (message.createdAt < c.lastActivityAt) return updated;
+    return {
+      ...updated,
       lastActivityAt: message.createdAt,
       lastMessage: {
         id: message.id,
@@ -179,7 +238,35 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           ]),
         }));
       }
-      return withLastMessage(next, message);
+      return withMessage(next, message);
+    }
+
+    case 'conversationRead': {
+      const { conversationId, userId, lastReadId } = action;
+      const conversations = state.conversations.map((c) => {
+        if (c.id !== conversationId) return c;
+        const updated = { ...c, members: withReadPosition(c.members, userId, lastReadId) };
+        if (userId !== state.myUserId) return updated;
+        const position = myReadPosition(updated, state.myUserId)!;
+        const thread = state.threads[conversationId];
+        return { ...updated, unreadCount: unreadAfterRead(c, thread, state.myUserId, position) };
+      });
+      return { ...state, conversations };
+    }
+
+    case 'userUpdated': {
+      const { user } = action;
+      const conversations = state.conversations.map((c) =>
+        c.members.some((m) => m.id === user.id)
+          ? {
+              ...c,
+              members: c.members.map((m) =>
+                m.id === user.id ? { ...m, displayName: user.displayName } : m,
+              ),
+            }
+          : c,
+      );
+      return { ...state, conversations };
     }
   }
 }

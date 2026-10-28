@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router, type Request, type Response } from 'express';
-import type { ApiError, AuthResponse, PublicUser } from '@letschat/shared';
+import type { ApiError, AuthResponse, PublicUser, UserSummary } from '@letschat/shared';
 import { REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './cookies.js';
 import { requireAuth } from './middleware.js';
 import { EmailTakenError, type AuthStore, type UserRecord } from './store.js';
@@ -14,6 +14,8 @@ export interface AuthDeps {
   bcryptRounds: number;
   /** Send cookies only over HTTPS. True in production. */
   secureCookies: boolean;
+  /** Called after a display name change, so that contacts can get the new name at once. */
+  onProfileUpdated?: (user: UserSummary) => Promise<void> | void;
 }
 
 const INVALID_CREDENTIALS: ApiError = { error: 'Invalid email or password' };
@@ -180,6 +182,12 @@ export function createAuthRouter(deps: AuthDeps): Router {
     if (!user) {
       res.status(401).json(UNAUTHORIZED);
       return;
+    }
+    try {
+      await deps.onProfileUpdated?.({ id: user.id, displayName: user.displayName });
+    } catch (err) {
+      // The name is saved. Contacts get it on their next reload.
+      console.warn(`[auth] profile update notification failed for user ${user.id}:`, err);
     }
     sendUser(res, user);
   });

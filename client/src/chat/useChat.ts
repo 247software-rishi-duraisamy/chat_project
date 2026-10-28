@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { Message, SendMessagePayload } from '@letschat/shared';
+import type { Message, ReadEvent, SendMessagePayload, UserSummary } from '@letschat/shared';
 import { chatApi } from '@/lib/chatApi';
 import type { ChatSocket } from '@/lib/socket';
-import { chatReducer, initialChatState } from './chatReducer';
+import { chatReducer, createChatState } from './chatReducer';
 
 /** After this time without an acknowledgement, a message shows as failed. */
 const SEND_TIMEOUT_MS = 10_000;
@@ -12,7 +12,7 @@ const SEND_TIMEOUT_MS = 10_000;
  * selectedId is the open conversation. The hook loads its messages when it opens.
  */
 export function useChat(socket: ChatSocket, myUserId: string, selectedId: string | null) {
-  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  const [state, dispatch] = useReducer(chatReducer, myUserId, createChatState);
 
   // The socket listeners read these refs, so that they do not need to subscribe again on each change.
   const stateRef = useRef(state);
@@ -56,12 +56,18 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
       if (!known) void loadConversations();
       dispatch({ type: 'messageReceived', message });
     };
+    const onRead = (event: ReadEvent) => dispatch({ type: 'conversationRead', ...event });
+    const onUserUpdated = (user: UserSummary) => dispatch({ type: 'userUpdated', user });
 
     socket.on('connect', onConnect);
     socket.on('message:new', onMessage);
+    socket.on('conversation:read', onRead);
+    socket.on('user:updated', onUserUpdated);
     return () => {
       socket.off('connect', onConnect);
       socket.off('message:new', onMessage);
+      socket.off('conversation:read', onRead);
+      socket.off('user:updated', onUserUpdated);
     };
   }, [socket, loadConversations, loadNewest]);
 
@@ -118,6 +124,21 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     dispatch({ type: 'historyLoaded', conversationId, page, older: true });
   }, []);
 
+  /** Records that you read the conversation up to the message. Sends nothing when the position does not move. */
+  const markRead = useCallback(
+    (conversationId: string, messageId: string) => {
+      const conversation = stateRef.current.conversations.find((c) => c.id === conversationId);
+      const current = conversation?.members.find((m) => m.id === myUserId)?.lastReadId ?? null;
+      if (current !== null && messageId <= current) return;
+      const event = { conversationId, userId: myUserId, lastReadId: messageId };
+      // The ref changes at once, so that a second call before the next render sends nothing.
+      stateRef.current = chatReducer(stateRef.current, { type: 'conversationRead', ...event });
+      dispatch({ type: 'conversationRead', ...event });
+      socket.emit('conversation:read', { conversationId, messageId });
+    },
+    [socket, myUserId],
+  );
+
   /** Gets or creates the direct conversation with the user, and returns its id. */
   const openDirect = useCallback(async (userId: string) => {
     const { conversation } = await chatApi.openDirect(userId);
@@ -125,5 +146,13 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     return conversation.id;
   }, []);
 
-  return { state, send, retry, loadOlder, openDirect, reloadConversations: loadConversations };
+  return {
+    state,
+    send,
+    retry,
+    loadOlder,
+    markRead,
+    openDirect,
+    reloadConversations: loadConversations,
+  };
 }

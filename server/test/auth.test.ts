@@ -155,6 +155,17 @@ describe('PATCH /api/auth/me', () => {
     expect(store.users[0]!.displayName).toBe('Alice Smith');
   });
 
+  it('reports the new name, so that contacts can get it at once', async () => {
+    const updates: unknown[] = [];
+    const { app, store } = createTestApp({ onProfileUpdated: (user) => void updates.push(user) });
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(alice);
+    await agent.patch('/api/auth/me').send({ displayName: 'Alice Smith' });
+    await agent.patch('/api/auth/me').send({ displayName: '' });
+
+    expect(updates).toEqual([{ id: store.users[0]!.id, displayName: 'Alice Smith' }]);
+  });
+
   it('returns 400 for an empty or too long display name', async () => {
     const { app } = createTestApp();
     const agent = request.agent(app);

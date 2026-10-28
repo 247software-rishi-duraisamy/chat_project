@@ -4,9 +4,10 @@ import { Composer } from '@/components/Composer';
 
 function setup() {
   const onSend = vi.fn();
-  render(<Composer onSend={onSend} />);
+  const onTyping = vi.fn();
+  const view = render(<Composer onSend={onSend} onTyping={onTyping} />);
   const box = screen.getByRole('textbox', { name: /message/i });
-  return { onSend, box };
+  return { onSend, onTyping, box, unmount: view.unmount };
 }
 
 describe('Composer', () => {
@@ -50,5 +51,17 @@ describe('Composer', () => {
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
 
     expect(onSend).toHaveBeenCalledWith('hi');
+  });
+
+  it('reports each change for the typing indicator, and an empty box after a send or a close', () => {
+    const { onTyping, box, unmount } = setup();
+    fireEvent.change(box, { target: { value: 'h' } });
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onTyping.mock.calls).toEqual([['h'], ['hi'], ['']]);
+
+    unmount();
+    expect(onTyping).toHaveBeenLastCalledWith('');
+    expect(onTyping).toHaveBeenCalledTimes(4);
   });
 });

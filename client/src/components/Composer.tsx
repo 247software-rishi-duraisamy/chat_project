@@ -1,17 +1,38 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { MESSAGE_MAX_LENGTH } from '@letschat/shared';
 
 interface ComposerProps {
   onSend(text: string): void;
+  /** Gets the text after each change, and empty text after a send or when the box closes. */
+  onTyping?(text: string): void;
 }
 
 /** The box grows with the text up to this height, then it scrolls. */
 const MAX_HEIGHT_PX = 160;
 
 /** Enter sends. Shift+Enter starts a new line. */
-export function Composer({ onSend }: ComposerProps) {
+export function Composer({ onSend, onTyping }: ComposerProps) {
   const [text, setText] = useState('');
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const onTypingRef = useRef(onTyping);
+  useEffect(() => {
+    onTypingRef.current = onTyping;
+  });
+
+  // A closed box, for example after a switch to another conversation, ends the typing.
+  useEffect(() => () => onTypingRef.current?.(''), []);
+
+  function change(value: string) {
+    setText(value);
+    onTyping?.(value);
+  }
 
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -25,7 +46,7 @@ export function Composer({ onSend }: ComposerProps) {
     const trimmed = text.trim();
     if (!trimmed) return;
     onSend(trimmed);
-    setText('');
+    change('');
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -48,7 +69,7 @@ export function Composer({ onSend }: ComposerProps) {
         rows={1}
         maxLength={MESSAGE_MAX_LENGTH}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => change(e.target.value)}
         onKeyDown={onKeyDown}
         className="min-h-10 flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-800"
       />
