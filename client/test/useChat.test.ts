@@ -61,7 +61,9 @@ function stored(payload: SendMessagePayload): Message {
 
 async function setup() {
   const { socket, sent } = fakeSocket();
-  const hook = renderHook(() => useChat(socket, 'me'));
+  const hook = renderHook(({ selectedId }) => useChat(socket, 'me', selectedId), {
+    initialProps: { selectedId: null as string | null },
+  });
   await waitFor(() => expect(hook.result.current.state.conversationsLoaded).toBe(true));
   return { ...hook, socket, sent };
 }
@@ -77,18 +79,17 @@ describe('useChat', () => {
   });
 
   it('loads the conversations, and the history when a conversation is selected', async () => {
-    const { result } = await setup();
+    const { result, rerender } = await setup();
     expect(result.current.state.conversations).toEqual([conversation]);
 
-    act(() => result.current.select('c1'));
-    expect(result.current.selectedId).toBe('c1');
+    rerender({ selectedId: 'c1' });
     await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
     expect(chatApi.listMessages).toHaveBeenCalledWith('c1', {});
   });
 
   it('sends a message and marks it as sent when the server acknowledges it', async () => {
-    const { result, sent } = await setup();
-    act(() => result.current.select('c1'));
+    const { result, rerender, sent } = await setup();
+    rerender({ selectedId: 'c1' });
     await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
 
     act(() => result.current.send('hello'));
@@ -103,8 +104,8 @@ describe('useChat', () => {
   });
 
   it('marks a message as failed after a timeout and retries it with the same clientId', async () => {
-    const { result, sent } = await setup();
-    act(() => result.current.select('c1'));
+    const { result, rerender, sent } = await setup();
+    rerender({ selectedId: 'c1' });
     await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
 
     act(() => result.current.send('hello'));
@@ -117,8 +118,8 @@ describe('useChat', () => {
   });
 
   it('marks a message as failed when the server rejects it', async () => {
-    const { result, sent } = await setup();
-    act(() => result.current.select('c1'));
+    const { result, rerender, sent } = await setup();
+    rerender({ selectedId: 'c1' });
     await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
 
     act(() => result.current.send('hello'));
@@ -142,8 +143,8 @@ describe('useChat', () => {
   });
 
   it('loads the list and the open conversation again after a reconnect', async () => {
-    const { result, socket } = await setup();
-    act(() => result.current.select('c1'));
+    const { rerender, socket } = await setup();
+    rerender({ selectedId: 'c1' });
     await waitFor(() => expect(chatApi.listMessages).toHaveBeenCalledTimes(1));
 
     act(() => void socket.emit('connect'));
@@ -151,13 +152,24 @@ describe('useChat', () => {
     expect(chatApi.listConversations).toHaveBeenCalledTimes(2);
   });
 
-  it('opens a direct conversation and selects it', async () => {
+  it('opens a direct conversation, adds it to the list and returns its id', async () => {
     const { result } = await setup();
     const other = { ...conversation, id: 'c2', lastActivityAt: '2026-06-01T00:00:00.000Z' };
     vi.mocked(chatApi.openDirect).mockResolvedValue({ conversation: other });
 
-    await act(() => result.current.openDirect('bob'));
-    expect(result.current.selectedId).toBe('c2');
+    let id: string | undefined;
+    await act(async () => {
+      id = await result.current.openDirect('bob');
+    });
+    expect(id).toBe('c2');
     expect(result.current.state.conversations[0]?.id).toBe('c2');
+  });
+
+  it('reports a failed list load', async () => {
+    vi.mocked(chatApi.listConversations).mockRejectedValue(new Error('offline'));
+    const { socket } = fakeSocket();
+    const { result } = renderHook(() => useChat(socket, 'me', null));
+
+    await waitFor(() => expect(result.current.state.conversationsError).toBe(true));
   });
 });

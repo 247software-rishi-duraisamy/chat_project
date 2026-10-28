@@ -17,6 +17,10 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface UpdateProfileRequest {
+  displayName: string;
+}
+
 export interface AuthResponse {
   user: PublicUser;
 }

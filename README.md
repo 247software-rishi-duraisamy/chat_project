@@ -40,6 +40,7 @@ To make a secret, run `node -e "console.log(require('crypto').randomBytes(48).to
 ## Authentication
 
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`
+- `PATCH /api/auth/me` with `{ "displayName": "…" }` changes the display name. It cannot change the email or the password.
 - The tokens are in httpOnly cookies: an access token (15 minutes) and a refresh token (30 days, sent only to `/api/auth`).
 - Each log-in makes a session in MongoDB. A refresh gives a new refresh token. When an old refresh token is used again, the server ends the session.
 - The Socket.IO connection needs a valid access token. The client gets new tokens and connects again when the token has expired.
@@ -70,6 +71,11 @@ All these endpoints need a login.
 - The server stores the message before it sends `message:new`.
 - When the client sends the same `clientId` again, the server does not store a second message. It sends the stored message again, and the clients ignore a message id that they already have.
 - After a reconnect, the client loads the conversation list and the open conversation again.
+
+## Client addresses
+
+- `/` shows the conversation list.
+- `/c/<conversation id>` opens a conversation. A reload keeps it open, and the back button of the browser works.
 
 ## Tests and MongoDB
 

@@ -21,11 +21,14 @@ export interface Thread {
 export interface ChatState {
   conversations: ConversationSummary[];
   conversationsLoaded: boolean;
+  /** True when the last load of the conversation list failed. */
+  conversationsError: boolean;
   threads: Record<string, Thread>;
 }
 
 export type ChatAction =
   | { type: 'conversationsLoaded'; conversations: ConversationSummary[] }
+  | { type: 'conversationsFailed' }
   | { type: 'conversationUpserted'; conversation: ConversationSummary }
   /** older: true adds an older page; false merges the newest page. */
   | { type: 'historyLoaded'; conversationId: string; page: MessagePage; older: boolean }
@@ -44,6 +47,7 @@ export type ChatAction =
 export const initialChatState: ChatState = {
   conversations: [],
   conversationsLoaded: false,
+  conversationsError: false,
   threads: {},
 };
 
@@ -105,7 +109,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         conversations: sortConversations(action.conversations),
         conversationsLoaded: true,
+        conversationsError: false,
       };
+
+    case 'conversationsFailed':
+      return { ...state, conversationsError: true };
 
     case 'conversationUpserted': {
       const others = state.conversations.filter((c) => c.id !== action.conversation.id);

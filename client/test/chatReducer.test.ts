@@ -223,4 +223,12 @@ describe('chatReducer', () => {
 
     expect(order(state)).toEqual(['c3', C2, C1]);
   });
+
+  it('records a failed list load, and clears the error after a successful load', () => {
+    let state = chatReducer(initialChatState, { type: 'conversationsFailed' });
+    expect(state).toMatchObject({ conversationsLoaded: false, conversationsError: true });
+
+    state = chatReducer(state, { type: 'conversationsLoaded', conversations: [] });
+    expect(state).toMatchObject({ conversationsLoaded: true, conversationsError: false });
+  });
 });

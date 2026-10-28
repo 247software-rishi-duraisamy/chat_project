@@ -13,18 +13,22 @@ const password = z
   .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
   .refine((p) => Buffer.byteLength(p, 'utf8') <= PASSWORD_MAX_LENGTH, 'Password is too long');
 
+const displayName = z
+  .string()
+  .trim()
+  .min(1, 'Enter a display name')
+  .max(
+    DISPLAY_NAME_MAX_LENGTH,
+    `Display name must be at most ${DISPLAY_NAME_MAX_LENGTH} characters`,
+  );
+
 export const registerSchema = z.object({
   email,
   password,
-  displayName: z
-    .string()
-    .trim()
-    .min(1, 'Enter a display name')
-    .max(
-      DISPLAY_NAME_MAX_LENGTH,
-      `Display name must be at most ${DISPLAY_NAME_MAX_LENGTH} characters`,
-    ),
+  displayName,
 });
+
+export const profileSchema = z.object({ displayName });
 
 export const loginSchema = z.object({
   email,

@@ -18,6 +18,7 @@ interface AuthContextValue {
   login(input: LoginRequest): Promise<void>;
   register(input: RegisterRequest): Promise<void>;
   logout(): Promise<void>;
+  updateProfile(displayName: string): Promise<void>;
   /** Gets new tokens. Returns false and logs the user out when the session has ended. */
   renewSession(): Promise<boolean>;
 }
@@ -56,6 +57,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const updateProfile = useCallback(async (displayName: string) => {
+    const { user } = await authApi.updateProfile({ displayName });
+    setState({ status: 'authenticated', user });
+  }, []);
+
   const renewSession = useCallback(async () => {
     const renewed = await refreshSession();
     if (!renewed) setState({ status: 'guest' });
@@ -63,8 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ state, login, register, logout, renewSession }),
-    [state, login, register, logout, renewSession],
+    () => ({ state, login, register, logout, updateProfile, renewSession }),
+    [state, login, register, logout, updateProfile, renewSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -26,6 +26,8 @@ export interface AuthStore {
   createUser(input: Omit<UserRecord, 'id' | 'createdAt'>): Promise<UserRecord>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
+  /** Returns the changed user, or null when the user does not exist. */
+  updateDisplayName(id: string, displayName: string): Promise<UserRecord | null>;
   createSession(input: Omit<SessionRecord, 'id'>): Promise<SessionRecord>;
   findSession(id: string): Promise<SessionRecord | null>;
   rotateSession(id: string, tokenId: string, expiresAt: Date): Promise<void>;

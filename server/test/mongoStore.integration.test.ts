@@ -42,4 +42,13 @@ describe('MongoDB auth store', () => {
     await store.deleteSession(session.id);
     expect(await store.findSession(session.id)).toBeNull();
   });
+
+  it('changes the display name and returns the changed user', async () => {
+    const user = await store.createUser(input);
+    const changed = await store.updateDisplayName(user.id, 'Alice Smith');
+
+    expect(changed).toMatchObject({ id: user.id, displayName: 'Alice Smith', email: input.email });
+    expect((await store.findUserById(user.id))?.displayName).toBe('Alice Smith');
+    expect(await store.updateDisplayName('not-an-object-id', 'x')).toBeNull();
+  });
 });

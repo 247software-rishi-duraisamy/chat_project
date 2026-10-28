@@ -1,4 +1,10 @@
-import type { ApiError, AuthResponse, LoginRequest, RegisterRequest } from '@letschat/shared';
+import type {
+  ApiError,
+  AuthResponse,
+  LoginRequest,
+  RegisterRequest,
+  UpdateProfileRequest,
+} from '@letschat/shared';
 
 export class ApiRequestError extends Error {
   readonly status: number;
@@ -60,4 +66,6 @@ export const authApi = {
   login: (input: LoginRequest) => request<AuthResponse>('/api/auth/login', post(input)),
   logout: () => request<void>('/api/auth/logout', post()),
   me: () => authedRequest<AuthResponse>('/api/auth/me'),
+  updateProfile: (input: UpdateProfileRequest) =>
+    authedRequest<AuthResponse>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(input) }),
 };

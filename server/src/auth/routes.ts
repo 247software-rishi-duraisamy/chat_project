@@ -6,7 +6,7 @@ import { REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './cookies.js';
 import { requireAuth } from './middleware.js';
 import { EmailTakenError, type AuthStore, type UserRecord } from './store.js';
 import { REFRESH_TOKEN_TTL_SECONDS, type TokenService } from './tokens.js';
-import { fieldErrors, loginSchema, registerSchema } from './validation.js';
+import { fieldErrors, loginSchema, profileSchema, registerSchema } from './validation.js';
 
 export interface AuthDeps {
   store: AuthStore;
@@ -158,6 +158,25 @@ export function createAuthRouter(deps: AuthDeps): Router {
 
   router.get('/me', requireAuth(tokens), async (_req: Request, res: Response) => {
     const user = await store.findUserById(res.locals.userId as string);
+    if (!user) {
+      res.status(401).json(UNAUTHORIZED);
+      return;
+    }
+    sendUser(res, user);
+  });
+
+  router.patch('/me', requireAuth(tokens), async (req: Request, res: Response) => {
+    const parsed = profileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ error: 'Invalid input', fields: fieldErrors(parsed.error) } satisfies ApiError);
+      return;
+    }
+    const user = await store.updateDisplayName(
+      res.locals.userId as string,
+      parsed.data.displayName,
+    );
     if (!user) {
       res.status(401).json(UNAUTHORIZED);
       return;

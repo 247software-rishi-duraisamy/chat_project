@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { Message, SendMessagePayload } from '@letschat/shared';
 import { chatApi } from '@/lib/chatApi';
 import type { ChatSocket } from '@/lib/socket';
@@ -7,10 +7,12 @@ import { chatReducer, initialChatState } from './chatReducer';
 /** After this time without an acknowledgement, a message shows as failed. */
 const SEND_TIMEOUT_MS = 10_000;
 
-/** The chat state of the logged-in user, kept up to date from the API and the socket. */
-export function useChat(socket: ChatSocket, myUserId: string) {
+/**
+ * The chat state of the logged-in user, kept up to date from the API and the socket.
+ * selectedId is the open conversation. The hook loads its messages when it opens.
+ */
+export function useChat(socket: ChatSocket, myUserId: string, selectedId: string | null) {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // The socket listeners read these refs, so that they do not need to subscribe again on each change.
   const stateRef = useRef(state);
@@ -26,6 +28,7 @@ export function useChat(socket: ChatSocket, myUserId: string) {
       dispatch({ type: 'conversationsLoaded', conversations });
     } catch (err) {
       console.error('[chat] could not load the conversations', err);
+      dispatch({ type: 'conversationsFailed' });
     }
   }, []);
 
@@ -62,15 +65,9 @@ export function useChat(socket: ChatSocket, myUserId: string) {
     };
   }, [socket, loadConversations, loadNewest]);
 
-  const select = useCallback(
-    (conversationId: string | null) => {
-      setSelectedId(conversationId);
-      if (conversationId && !stateRef.current.threads[conversationId]?.loaded) {
-        void loadNewest(conversationId);
-      }
-    },
-    [loadNewest],
-  );
+  useEffect(() => {
+    if (selectedId && !stateRef.current.threads[selectedId]?.loaded) void loadNewest(selectedId);
+  }, [selectedId, loadNewest]);
 
   const emitSend = useCallback(
     (payload: SendMessagePayload) => {
@@ -121,14 +118,12 @@ export function useChat(socket: ChatSocket, myUserId: string) {
     dispatch({ type: 'historyLoaded', conversationId, page, older: true });
   }, []);
 
-  const openDirect = useCallback(
-    async (userId: string) => {
-      const { conversation } = await chatApi.openDirect(userId);
-      dispatch({ type: 'conversationUpserted', conversation });
-      select(conversation.id);
-    },
-    [select],
-  );
+  /** Gets or creates the direct conversation with the user, and returns its id. */
+  const openDirect = useCallback(async (userId: string) => {
+    const { conversation } = await chatApi.openDirect(userId);
+    dispatch({ type: 'conversationUpserted', conversation });
+    return conversation.id;
+  }, []);
 
-  return { state, selectedId, select, send, retry, loadOlder, openDirect };
+  return { state, send, retry, loadOlder, openDirect, reloadConversations: loadConversations };
 }

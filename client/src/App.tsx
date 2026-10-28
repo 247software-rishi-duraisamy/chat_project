@@ -3,7 +3,7 @@ import { AuthForm } from '@/components/AuthForm';
 import { ChatShell } from '@/components/ChatShell';
 
 export function App() {
-  const { state, login, register, logout, renewSession } = useAuth();
+  const { state, login, register, logout, updateProfile, renewSession } = useAuth();
 
   return (
     <div className="h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -21,7 +21,12 @@ export function App() {
         </div>
       )}
       {state.status === 'authenticated' && (
-        <ChatShell user={state.user} onLogout={() => void logout()} renewSession={renewSession} />
+        <ChatShell
+          user={state.user}
+          onLogout={() => void logout()}
+          onUpdateProfile={updateProfile}
+          renewSession={renewSession}
+        />
       )}
     </div>
   );

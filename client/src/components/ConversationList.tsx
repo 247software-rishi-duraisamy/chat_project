@@ -1,9 +1,11 @@
 import type { ConversationSummary } from '@letschat/shared';
-import { conversationTitle, initials, shortTime } from '@/chat/format';
+import { avatarColor, conversationTitle, initials, shortTime } from '@/chat/format';
 
 interface ConversationListProps {
   conversations: ConversationSummary[];
   loaded: boolean;
+  error: boolean;
+  onRetry(): void;
   selectedId: string | null;
   myUserId: string;
   onSelect(id: string): void;
@@ -12,10 +14,26 @@ interface ConversationListProps {
 export function ConversationList({
   conversations,
   loaded,
+  error,
+  onRetry,
   selectedId,
   myUserId,
   onSelect,
 }: ConversationListProps) {
+  if (error && !loaded) {
+    return (
+      <div className="space-y-2 p-5 text-sm text-slate-500">
+        <p>Could not load your conversations.</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="rounded-lg border border-slate-300 px-3 py-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (!loaded) return <p className="p-5 text-sm text-slate-400">Loading conversations…</p>;
   if (conversations.length === 0) {
     return (
@@ -41,7 +59,11 @@ export function ConversationList({
                 selected ? 'bg-indigo-50 dark:bg-indigo-950/50' : ''
               }`}
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200">
+              <span
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${avatarColor(
+                  c.members.find((m) => m.id !== myUserId)?.id ?? c.id,
+                )}`}
+              >
                 {initials(title)}
               </span>
               <span className="min-w-0 flex-1">

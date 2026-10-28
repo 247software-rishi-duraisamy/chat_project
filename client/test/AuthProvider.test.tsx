@@ -7,7 +7,13 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>();
   return {
     ...actual,
-    authApi: { me: vi.fn(), login: vi.fn(), register: vi.fn(), logout: vi.fn() },
+    authApi: {
+      me: vi.fn(),
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+      updateProfile: vi.fn(),
+    },
     refreshSession: vi.fn(),
   };
 });
@@ -68,5 +74,22 @@ describe('AuthProvider', () => {
     });
     expect(renewed).toBe(false);
     expect(result.current.state.status).toBe('guest');
+  });
+
+  it('updates the user after a profile change', async () => {
+    vi.mocked(authApi.me).mockResolvedValue({ user });
+    vi.mocked(authApi.updateProfile).mockResolvedValue({
+      user: { ...user, displayName: 'Alice Smith' },
+    });
+    const { result } = renderAuth();
+    await waitFor(() => expect(result.current.state.status).toBe('authenticated'));
+
+    await act(() => result.current.updateProfile('Alice Smith'));
+
+    expect(authApi.updateProfile).toHaveBeenCalledWith({ displayName: 'Alice Smith' });
+    expect(result.current.state).toEqual({
+      status: 'authenticated',
+      user: { ...user, displayName: 'Alice Smith' },
+    });
   });
 });

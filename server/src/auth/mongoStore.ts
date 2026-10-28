@@ -66,6 +66,15 @@ export function createMongoStore(): AuthStore {
       const doc = await UserModel.findById(id).lean<UserDoc>();
       return doc ? toUser(doc) : null;
     },
+    async updateDisplayName(id, displayName) {
+      if (!isObjectId(id)) return null;
+      const doc = await UserModel.findByIdAndUpdate(
+        id,
+        { displayName },
+        { returnDocument: 'after', runValidators: true },
+      ).lean<UserDoc>();
+      return doc ? toUser(doc) : null;
+    },
     async createSession(input) {
       const doc = await SessionModel.create(input);
       return toSession(doc.toObject() as SessionDoc);

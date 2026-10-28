@@ -29,6 +29,12 @@ export function createMemoryStore(): AuthStore & {
     async findUserById(id) {
       return users.find((u) => u.id === id) ?? null;
     },
+    async updateDisplayName(id, displayName) {
+      const user = users.find((u) => u.id === id);
+      if (!user) return null;
+      user.displayName = displayName;
+      return user;
+    },
     async createSession(input) {
       const session: SessionRecord = { ...input, id: randomUUID() };
       sessions.push(session);

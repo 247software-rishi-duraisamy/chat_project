@@ -143,6 +143,52 @@ describe('GET /api/auth/me', () => {
   });
 });
 
+describe('PATCH /api/auth/me', () => {
+  it('changes the display name and returns the user', async () => {
+    const { app, store } = createTestApp();
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(alice);
+    const res = await agent.patch('/api/auth/me').send({ displayName: '  Alice Smith  ' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ displayName: 'Alice Smith', email: 'alice@example.com' });
+    expect(store.users[0]!.displayName).toBe('Alice Smith');
+  });
+
+  it('returns 400 for an empty or too long display name', async () => {
+    const { app } = createTestApp();
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(alice);
+
+    expect((await agent.patch('/api/auth/me').send({ displayName: '   ' })).status).toBe(400);
+    expect((await agent.patch('/api/auth/me').send({ displayName: 'x'.repeat(51) })).status).toBe(
+      400,
+    );
+  });
+
+  it('does not change other fields', async () => {
+    const { app, store } = createTestApp();
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(alice);
+    const hash = store.users[0]!.passwordHash;
+    await agent
+      .patch('/api/auth/me')
+      .send({ displayName: 'New', email: 'evil@example.com', passwordHash: 'x' });
+
+    expect(store.users[0]).toMatchObject({
+      email: 'alice@example.com',
+      passwordHash: hash,
+      displayName: 'New',
+    });
+  });
+
+  it('returns 401 without a login', async () => {
+    const { app } = createTestApp();
+    const res = await request(app).patch('/api/auth/me').send({ displayName: 'New' });
+    expect(res.status).toBe(401);
+  });
+});
+
 describe('POST /api/auth/refresh', () => {
   it('issues new tokens for a valid refresh token', async () => {
     const { app } = createTestApp();
