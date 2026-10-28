@@ -6,6 +6,7 @@ import type { ClientToServerEvents, ServerToClientEvents } from '@letschat/share
 import { ACCESS_COOKIE } from '../../src/auth/cookies.js';
 import { createTokenService } from '../../src/auth/tokens.js';
 import { createChatStore } from '../../src/chat/store.js';
+import type { MediaService } from '../../src/media/service.js';
 import { createPresenceService, type PresenceService } from '../../src/presence/service.js';
 import { createPresenceTracker } from '../../src/presence/tracker.js';
 import { createSocketServer, type ChatServer } from '../../src/socket.js';
@@ -18,10 +19,10 @@ export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
  * Starts a socket server on a free port before each test, with Redis presence and no offline wait.
  * Tests that create users or conversations also need useTestDatabase.
  */
-export function useSocketServer(name: string) {
+export function useSocketServer(name: string, options: { media?: MediaService } = {}) {
   const redis = useTestRedis(name);
   const tokens = createTokenService(testSecrets);
-  const chat = createChatStore();
+  const chat = createChatStore({ media: options.media });
   const clients: ClientSocket[] = [];
   let io: ChatServer;
   let presence: PresenceService;

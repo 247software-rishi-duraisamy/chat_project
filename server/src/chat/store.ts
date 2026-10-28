@@ -1,12 +1,14 @@
 import mongoose from 'mongoose';
 import {
   MESSAGE_PREVIEW_LENGTH,
+  isImageType,
   type ConversationSummary,
   type Message,
   type MessagePage,
   type UserSummary,
 } from '@letschat/shared';
 import { UserModel } from '../auth/mongoStore.js';
+import { AttachmentError, type MediaService } from '../media/service.js';
 import {
   ConversationModel,
   MessageModel,
@@ -26,6 +28,7 @@ export interface NewMessage {
   text: string;
   clientId?: string;
   replyToId?: string;
+  attachmentIds?: string[];
 }
 
 const DUPLICATE_KEY = 11000;
@@ -49,7 +52,25 @@ function toMessage(doc: MessageDoc): Message {
     editedAt: doc.editedAt?.toISOString() ?? null,
     deletedAt: doc.deletedAt?.toISOString() ?? null,
     createdAt: doc.createdAt.toISOString(),
+    attachments: (doc.attachments ?? []).map((a) => ({
+      id: a.attachmentId.toString(),
+      fileName: a.fileName,
+      contentType: a.contentType,
+      size: a.size,
+      width: a.width ?? null,
+      height: a.height ?? null,
+    })),
   };
+}
+
+/** The text for the conversation list. A message without text shows its first attachment. */
+function previewOf(message: MessageDoc): string {
+  if (message.text) return message.text.slice(0, MESSAGE_PREVIEW_LENGTH);
+  const first = message.attachments?.[0];
+  if (!first) return '';
+  return isImageType(first.contentType)
+    ? '📷 Photo'
+    : `📎 ${first.fileName}`.slice(0, MESSAGE_PREVIEW_LENGTH);
 }
 
 /**
@@ -138,7 +159,7 @@ async function recordLastMessage(message: MessageDoc): Promise<void> {
           messageId: message._id,
           senderId: message.senderId,
           type: message.type,
-          preview: message.text.slice(0, MESSAGE_PREVIEW_LENGTH),
+          preview: previewOf(message),
           createdAt: message.createdAt,
         },
       },
@@ -152,7 +173,11 @@ const memberFilter = (conversationId: string, userId: string) => ({
   'members.userId': userId,
 });
 
-export function createChatStore() {
+/**
+ * @param deps.media Needed for messages with attachments. Without it, such messages are refused.
+ */
+export function createChatStore(deps: { media?: MediaService } = {}) {
+  const { media } = deps;
   return {
     /** Finds users by the start of the display name or by the exact email. */
     async searchUsers(query: string, excludeUserId: string): Promise<UserSummary[]> {
@@ -242,6 +267,7 @@ export function createChatStore() {
      */
     async createMessage(input: NewMessage): Promise<Message | null> {
       const { conversationId, senderId, text, clientId, replyToId } = input;
+      const attachmentIds = input.attachmentIds ?? [];
       if (!isObjectId(conversationId) || !isObjectId(senderId)) return null;
       if (!(await ConversationModel.exists(memberFilter(conversationId, senderId)))) return null;
 
@@ -259,17 +285,37 @@ export function createChatStore() {
         if (!valid) throw new InvalidReplyError();
       }
 
+      if (!text.trim() && attachmentIds.length === 0) {
+        throw new AttachmentError('INVALID', 'A message needs text or an attachment');
+      }
+      if (attachmentIds.length > 0 && !media) {
+        throw new AttachmentError('INVALID', 'Attachments are not available');
+      }
+
+      // The id exists before the message, so that the attachments can point to it.
+      const _id = new mongoose.Types.ObjectId();
+      const attachments = media
+        ? await media.claim(attachmentIds, {
+            userId: senderId,
+            conversationId,
+            messageId: _id.toString(),
+          })
+        : [];
+
       let message: MessageDoc;
       try {
         const doc = await MessageModel.create({
+          _id,
           conversationId,
           senderId,
           text,
+          attachments: attachments.map(({ id, ...a }) => ({ attachmentId: id, ...a })),
           clientId: clientId ?? null,
           replyToId: replyToId ?? null,
         });
         message = doc.toObject() as MessageDoc;
       } catch (err) {
+        if (attachments.length > 0) await media!.release(_id.toString());
         // The same clientId arrived twice at the same time.
         const existing = isDuplicateKey(err) ? await findRepeat() : null;
         if (!existing) throw err;

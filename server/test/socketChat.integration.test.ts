@@ -80,6 +80,9 @@ describe('socket chat', () => {
     ['text that is too long', { text: 'x'.repeat(4001) }],
     ['a missing clientId', { clientId: '' }],
     ['an invalid conversation id', { conversationId: 'nope' }],
+    ['empty text without attachments', { text: '', attachmentIds: [] }],
+    ['too many attachments', { attachmentIds: Array(11).fill('0123456789abcdef01234567') }],
+    ['an invalid attachment id', { attachmentIds: ['nope'] }],
   ])('rejects %s', async (_case, change) => {
     const { alice, conversationId } = await setup();
     const socket = await connected(alice.id);

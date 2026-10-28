@@ -74,6 +74,7 @@ function stored(payload: SendMessagePayload): Message {
     editedAt: null,
     deletedAt: null,
     createdAt: '2026-01-02T00:00:00.000Z',
+    attachments: [],
   };
 }
 
@@ -119,6 +120,27 @@ describe('useChat', () => {
 
     act(() => sent[0]!.ack(null, { ok: true, message: stored(sent[0]!.payload) }));
     expect(statuses(result)).toEqual(['hello:sent']);
+  });
+
+  it('sends the ids of the attachments, and retries a failed message with them', async () => {
+    const { result, rerender, sent } = await setup();
+    rerender({ selectedId: 'c1' });
+    await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
+    const attachment = {
+      id: 'a1',
+      fileName: 'a.pdf',
+      contentType: 'application/pdf',
+      size: 9,
+      width: null,
+      height: null,
+    };
+
+    act(() => result.current.send('', [attachment]));
+    expect(sent[0]?.payload).toMatchObject({ text: '', attachmentIds: ['a1'] });
+
+    act(() => sent[0]!.ack(new Error('operation has timed out')));
+    act(() => result.current.retry('c1', sent[0]!.payload.clientId));
+    expect(sent[1]?.payload).toEqual(sent[0]?.payload);
   });
 
   it('marks a message as failed after a timeout and retries it with the same clientId', async () => {

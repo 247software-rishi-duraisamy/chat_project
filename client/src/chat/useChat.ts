@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type {
+  Attachment,
   ConversationSummary,
   Message,
   ReadEvent,
@@ -99,13 +100,14 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
   }, [selectedId, loadNewest]);
 
   const emitSend = useCallback(
-    (payload: SendMessagePayload) => {
+    (payload: SendMessagePayload, attachments: Attachment[]) => {
       dispatch({
         type: 'messageSending',
         conversationId: payload.conversationId,
         clientId: payload.clientId,
         senderId: myUserId,
         text: payload.text,
+        attachments,
       });
       socket.timeout(SEND_TIMEOUT_MS).emit('message:send', payload, (err, result) => {
         if (!err && result?.ok) dispatch({ type: 'messageReceived', message: result.message });
@@ -120,11 +122,20 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     [socket, myUserId],
   );
 
+  /** Sends text, uploaded attachments, or both, to the open conversation. */
   const send = useCallback(
-    (text: string) => {
+    (text: string, attachments: Attachment[] = []) => {
       const conversationId = selectedRef.current;
       if (!conversationId) return;
-      emitSend({ conversationId, text, clientId: crypto.randomUUID() });
+      emitSend(
+        {
+          conversationId,
+          text,
+          clientId: crypto.randomUUID(),
+          ...(attachments.length > 0 && { attachmentIds: attachments.map((a) => a.id) }),
+        },
+        attachments,
+      );
     },
     [emitSend],
   );
@@ -134,7 +145,17 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
       const failed = stateRef.current.threads[conversationId]?.messages.find(
         (m) => m.status === 'failed' && m.clientId === clientId,
       );
-      if (failed) emitSend({ conversationId, text: failed.text, clientId });
+      if (!failed) return;
+      const { attachments } = failed;
+      emitSend(
+        {
+          conversationId,
+          text: failed.text,
+          clientId,
+          ...(attachments.length > 0 && { attachmentIds: attachments.map((a) => a.id) }),
+        },
+        attachments,
+      );
     },
     [emitSend],
   );

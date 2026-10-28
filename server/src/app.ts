@@ -7,6 +7,8 @@ import { createGroupService } from './chat/groups.js';
 import { silentNotifier, type ChatNotifier } from './chat/notifier.js';
 import { createConversationRouter, createUserRouter } from './chat/routes.js';
 import type { ChatStore } from './chat/store.js';
+import { createAttachmentRouter, createUploadRouter } from './media/routes.js';
+import type { MediaService } from './media/service.js';
 
 export interface AppDeps {
   clientOrigin: string;
@@ -15,6 +17,8 @@ export interface AppDeps {
   chat: ChatStore;
   /** Sends live updates for changes that arrive over HTTP, for example group changes. */
   notifier?: ChatNotifier;
+  /** Uploads and attachments. Without it, the media routes do not exist. */
+  media?: MediaService;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -45,6 +49,12 @@ export function createApp(deps: AppDeps): Express {
       notifier: deps.notifier ?? silentNotifier,
     }),
   );
+
+  if (deps.media) {
+    const mediaDeps = { media: deps.media, tokens: deps.auth.tokens };
+    app.use('/api/uploads', createUploadRouter(mediaDeps));
+    app.use('/api/attachments', createAttachmentRouter(mediaDeps));
+  }
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });

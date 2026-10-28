@@ -3,6 +3,7 @@ import type { ConversationSummary } from '@letschat/shared';
 import {
   avatarColor,
   conversationTitle,
+  fileSize,
   initials,
   lastSeenLabel,
   othersReadUpTo,
@@ -101,5 +102,11 @@ describe('format', () => {
     expect(previewText(conversation('group', last('bob')), 'me')).toBe('Bob: hello');
     expect(previewText(conversation('group', last('bob', 'system')), 'me')).toBe('Bob added Carol');
     expect(previewText(conversation('group', null), 'me')).toBe('No messages yet');
+  });
+
+  it('shows a file size in B, KB or MB', () => {
+    expect(fileSize(512)).toBe('512 B');
+    expect(fileSize(1536)).toBe('1.5 KB');
+    expect(fileSize(3.4 * 1024 * 1024)).toBe('3.4 MB');
   });
 });

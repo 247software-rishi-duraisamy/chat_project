@@ -43,12 +43,27 @@ conversationSchema.index(
 );
 conversationSchema.index({ 'members.userId': 1, lastActivityAt: -1 });
 
+/** A copy of the attachment data, so that a message page needs no attachment query. */
+const messageAttachmentSchema = new Schema(
+  {
+    attachmentId: { type: Schema.Types.ObjectId, ref: 'Attachment', required: true },
+    fileName: { type: String, required: true },
+    contentType: { type: String, required: true },
+    size: { type: Number, required: true },
+    width: { type: Number, default: null },
+    height: { type: Number, default: null },
+  },
+  { _id: false },
+);
+
 const messageSchema = new Schema(
   {
     conversationId: { type: Schema.Types.ObjectId, ref: 'Conversation', required: true },
     senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     type: { type: String, enum: ['text', 'system'], required: true, default: 'text' },
-    text: { type: String, required: true },
+    // Empty for a message with attachments only. Mongoose treats '' as missing for "required".
+    text: { type: String, default: '' },
+    attachments: { type: [messageAttachmentSchema], default: [] },
     replyToId: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
     clientId: { type: String, default: null },
     editedAt: { type: Date, default: null },

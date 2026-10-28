@@ -21,6 +21,7 @@ function msg(senderId: string, createdAt: string, extra: Partial<ChatMessage> = 
     editedAt: null,
     deletedAt: null,
     createdAt,
+    attachments: [],
     status: 'sent',
     ...extra,
   };

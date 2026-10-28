@@ -93,3 +93,10 @@ export function previewText(conversation: ConversationSummary, myUserId: string)
   const sender = conversation.members.find((m) => m.id === last.senderId)?.displayName;
   return `${sender?.split(/\s+/)[0] ?? 'Former member'}: ${last.preview}`;
 }
+
+/** For example "512 B", "1.5 KB" or "3.4 MB". */
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

@@ -37,4 +37,27 @@ describe('loadConfig', () => {
       loadConfig({ ...secrets, JWT_REFRESH_SECRET: secrets.JWT_ACCESS_SECRET }),
     ).toThrow();
   });
+
+  it('uses the local SeaweedFS keys and address outside production', () => {
+    expect(loadConfig(secrets)).toMatchObject({
+      S3_ENDPOINT: 'http://localhost:8333',
+      S3_PUBLIC_URL: 'http://localhost:8333',
+      S3_ACCESS_KEY_ID: 'letschat-dev',
+    });
+    expect(
+      loadConfig({ ...secrets, S3_PUBLIC_URL: 'https://files.example.com' }).S3_PUBLIC_URL,
+    ).toBe('https://files.example.com');
+  });
+
+  it('requires the S3 keys in production', () => {
+    expect(() => loadConfig({ ...secrets, NODE_ENV: 'production' })).toThrow(/S3_ACCESS_KEY_ID/);
+    expect(
+      loadConfig({
+        ...secrets,
+        NODE_ENV: 'production',
+        S3_ACCESS_KEY_ID: 'key',
+        S3_SECRET_ACCESS_KEY: 'secret',
+      }).S3_ACCESS_KEY_ID,
+    ).toBe('key');
+  });
 });

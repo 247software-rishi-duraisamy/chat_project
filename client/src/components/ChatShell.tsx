@@ -22,6 +22,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
 import { useConversationRoute } from '@/hooks/useConversationRoute';
 import { socket } from '@/lib/socket';
+import { uploadFile } from '@/lib/uploads';
 
 interface ChatShellProps {
   user: PublicUser;
@@ -219,6 +220,9 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               key={`composer:${selected.id}`}
               onSend={send}
               onTyping={(text) => notifyTyping(selected.id, text)}
+              uploadFile={(file, onProgress, signal) =>
+                uploadFile(selected.id, file, onProgress, signal)
+              }
             />
           </>
         ) : (

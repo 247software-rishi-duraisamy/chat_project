@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import { z } from 'zod';
 import {
   CLIENT_ID_MAX_LENGTH,
+  MESSAGE_MAX_ATTACHMENTS,
   MESSAGE_MAX_LENGTH,
   PRESENCE_QUERY_MAX,
   SOCKET_UNAUTHORIZED,
@@ -16,6 +17,7 @@ import { ACCESS_COOKIE } from './auth/cookies.js';
 import type { TokenService } from './auth/tokens.js';
 import type { ChatNotifier } from './chat/notifier.js';
 import { InvalidReplyError, type ChatStore } from './chat/store.js';
+import { AttachmentError } from './media/service.js';
 import type { PresenceService } from './presence/service.js';
 
 interface SocketData {
@@ -33,12 +35,17 @@ export interface SocketDeps {
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i);
 
-const sendMessageSchema = z.object({
-  conversationId: objectId,
-  text: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
-  clientId: z.string().min(1).max(CLIENT_ID_MAX_LENGTH),
-  replyToId: objectId.optional(),
-});
+const sendMessageSchema = z
+  .object({
+    conversationId: objectId,
+    text: z.string().trim().max(MESSAGE_MAX_LENGTH),
+    clientId: z.string().min(1).max(CLIENT_ID_MAX_LENGTH),
+    replyToId: objectId.optional(),
+    attachmentIds: z.array(objectId).max(MESSAGE_MAX_ATTACHMENTS).optional(),
+  })
+  .refine((m) => m.text.length > 0 || (m.attachmentIds?.length ?? 0) > 0, {
+    message: 'A message needs text or an attachment',
+  });
 
 const readSchema = z.object({ conversationId: objectId, messageId: objectId });
 const typingSchema = z.object({ conversationId: objectId, typing: z.boolean() });
@@ -140,7 +147,9 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
         io.to(members.map(userRoom)).emit('message:new', message);
         reply({ ok: true, message });
       } catch (err) {
-        if (err instanceof InvalidReplyError) return reply({ ok: false, error: err.message });
+        if (err instanceof InvalidReplyError || err instanceof AttachmentError) {
+          return reply({ ok: false, error: err.message });
+        }
         console.error('[socket] message:send failed:', err);
         reply({ ok: false, error: 'Could not send the message' });
       }

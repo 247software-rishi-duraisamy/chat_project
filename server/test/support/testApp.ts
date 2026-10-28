@@ -1,6 +1,7 @@
 import { createApp } from '../../src/app.js';
 import type { AuthDeps } from '../../src/auth/routes.js';
 import type { ChatNotifier } from '../../src/chat/notifier.js';
+import type { MediaService } from '../../src/media/service.js';
 import { createTokenService } from '../../src/auth/tokens.js';
 import { createChatStore } from '../../src/chat/store.js';
 import { createMemoryStore } from './memoryStore.js';
@@ -19,11 +20,12 @@ export function createTestApp(
     isDatabaseUp?: () => boolean;
     onProfileUpdated?: AuthDeps['onProfileUpdated'];
     notifier?: ChatNotifier;
+    media?: MediaService;
   } = {},
 ) {
   const store = createMemoryStore();
   const tokens = createTokenService(testSecrets);
-  const chat = createChatStore();
+  const chat = createChatStore({ media: options.media });
   const app = createApp({
     clientOrigin: 'http://localhost:5173',
     isDatabaseUp: options.isDatabaseUp ?? (() => true),
@@ -36,6 +38,7 @@ export function createTestApp(
     },
     chat,
     notifier: options.notifier,
+    media: options.media,
   });
   return { app, store, tokens, chat };
 }

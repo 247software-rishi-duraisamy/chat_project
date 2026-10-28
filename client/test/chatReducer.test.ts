@@ -37,6 +37,7 @@ function message(text: string, extra: Partial<Message> = {}): Message {
     editedAt: null,
     deletedAt: null,
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)).toISOString(),
+    attachments: [],
     ...extra,
   };
 }
@@ -337,5 +338,25 @@ describe('chatReducer', () => {
       expect(order(state)).toEqual([C2]);
       expect(state.threads[C1]).toBeUndefined();
     });
+  });
+
+  it('shows the attachments of a message that is still sending', () => {
+    const attachment = {
+      id: 'a1',
+      fileName: 'cat.png',
+      contentType: 'image/png',
+      size: 10,
+      width: 4,
+      height: 3,
+    };
+    const state = chatReducer(withThread([]), {
+      type: 'messageSending',
+      conversationId: C1,
+      clientId: 'x',
+      senderId: ME,
+      text: '',
+      attachments: [attachment],
+    });
+    expect(state.threads[C1]?.messages[0]?.attachments).toEqual([attachment]);
   });
 });

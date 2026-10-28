@@ -4,6 +4,8 @@ import { createChatStore } from './chat/store.js';
 import { loadConfig } from './config.js';
 import { connectDatabase, disconnectDatabase, isDatabaseUp } from './db.js';
 import { createHttpServer } from './httpServer.js';
+import { createMediaService } from './media/service.js';
+import { createStorage } from './media/storage.js';
 import { createPresenceService } from './presence/service.js';
 import { createPresenceTracker } from './presence/tracker.js';
 import { createRedis } from './redis.js';
@@ -20,7 +22,16 @@ const tokens = createTokenService({
   refreshSecret: config.JWT_REFRESH_SECRET,
 });
 
-const chat = createChatStore();
+const storage = createStorage({
+  endpoint: config.S3_ENDPOINT,
+  publicUrl: config.S3_PUBLIC_URL,
+  region: config.S3_REGION,
+  bucket: config.S3_BUCKET,
+  accessKeyId: config.S3_ACCESS_KEY_ID,
+  secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+});
+const media = createMediaService({ storage });
+const chat = createChatStore({ media });
 const redis = createRedis(config.REDIS_URL);
 const presence = createPresenceService({
   tracker: createPresenceTracker(redis, { prefix: 'letschat:', socketTtlMs: SOCKET_TTL_MS }),
@@ -40,7 +51,14 @@ const { httpServer, io } = createHttpServer({
   },
   chat,
   presence,
+  media,
 });
+
+// Uploads fail until the bucket exists. Chat without attachments works without the storage.
+storage.ensureBucket().then(
+  () => console.log('[storage] bucket ready'),
+  (err: unknown) => console.warn('[storage] not available, uploads fail:', (err as Error).message),
+);
 
 try {
   await connectDatabase(config.MONGO_URI);

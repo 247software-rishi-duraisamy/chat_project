@@ -13,7 +13,7 @@ A realtime chat application: React + Vite on the web, Node.js + Express + Socket
 ## Requirements
 
 - Node.js 24 or later
-- Docker (for MongoDB, Redis and MinIO)
+- Docker (for MongoDB, Redis and SeaweedFS)
 
 ## Start
 
@@ -26,15 +26,21 @@ A realtime chat application: React + Vite on the web, Node.js + Express + Socket
 
 The server reads these environment variables. The server does not start without the two JWT secrets.
 
-| Variable             | Default                              |
-| -------------------- | ------------------------------------ |
-| `JWT_ACCESS_SECRET`  | none, required (32 characters min.)  |
-| `JWT_REFRESH_SECRET` | none, required, different from above |
-| `PORT`               | `4000`                               |
-| `MONGO_URI`          | `mongodb://localhost:27018/letschat` |
-| `REDIS_URL`          | `redis://localhost:6380`             |
-| `CLIENT_ORIGIN`      | `http://localhost:5173`              |
-| `BCRYPT_ROUNDS`      | `12`                                 |
+| Variable               | Default                                                               |
+| ---------------------- | --------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`    | none, required (32 characters min.)                                   |
+| `JWT_REFRESH_SECRET`   | none, required, different from above                                  |
+| `PORT`                 | `4000`                                                                |
+| `MONGO_URI`            | `mongodb://localhost:27018/letschat`                                  |
+| `REDIS_URL`            | `redis://localhost:6380`                                              |
+| `S3_ENDPOINT`          | `http://localhost:8333`                                               |
+| `S3_PUBLIC_URL`        | the value of `S3_ENDPOINT` (the S3 address in the links for browsers) |
+| `S3_REGION`            | `us-east-1`                                                           |
+| `S3_BUCKET`            | `letschat-media`                                                      |
+| `S3_ACCESS_KEY_ID`     | the local SeaweedFS key; required in production                       |
+| `S3_SECRET_ACCESS_KEY` | the local SeaweedFS key; required in production                       |
+| `CLIENT_ORIGIN`        | `http://localhost:5173`                                               |
+| `BCRYPT_ROUNDS`        | `12`                                                                  |
 
 To make a secret, run `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 
@@ -61,6 +67,21 @@ All these endpoints need a login.
 - A user sees only the conversations that they are a member of. Other conversations get 404.
 - Search results do not contain emails.
 - A message with a `clientId` that the sender used before in that conversation is not stored again.
+
+## Attachments
+
+| Endpoint                                                                                    | Result                                                         |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `POST /api/uploads` with `{ conversationId, fileName, contentType, size, width?, height? }` | 201: the attachment and a signed upload link (5 minutes)       |
+| `GET /api/attachments/:id`                                                                  | 302 to a signed download link, for members of the conversation |
+
+1. The browser asks for an upload link. The server checks the membership, the file type and the size (25 MB max.).
+2. The browser sends the file with PUT directly to the storage. The link is signed for the type and the size, so the storage refuses another file.
+3. `message:send` gets `attachmentIds` (10 max.). The server checks that the sender uploaded each file to this conversation, that the stored size and type match, and that no other message has the file.
+4. A download gets its type and file name from the database. Images show in the browser; other files download.
+
+- Allowed types: JPEG, PNG, GIF, WebP, PDF, text, CSV, ZIP and Office files. SVG and HTML are not allowed, because they can contain scripts.
+- The local storage is the `letschat-seaweedfs` container. Its S3 port 8333 is open on this computer only. Its keys in `docker-compose.yml` are for local development only.
 
 ## Groups
 
@@ -119,7 +140,7 @@ All these endpoints need a login.
 
 ## Tests and MongoDB
 
-The integration tests (`server/test/*.integration.test.ts`) and the socket tests need the Docker MongoDB and Redis (`npm run infra:up`). Each test file uses its own database, `letschat_test_<name>`, and deletes it at the end. In Redis, each test file uses keys that start with `letschat_test_<name>:`, and deletes them.
+The integration tests (`server/test/*.integration.test.ts`) and the socket tests need the Docker MongoDB, Redis and SeaweedFS (`npm run infra:up`). Attachment tests use their own bucket, `letschat-test-<name>`, and delete it at the end. Each test file uses its own database, `letschat_test_<name>`, and deletes it at the end. In Redis, each test file uses keys that start with `letschat_test_<name>:`, and deletes them.
 
 ## Verification
 

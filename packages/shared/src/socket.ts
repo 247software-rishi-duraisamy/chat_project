@@ -6,6 +6,8 @@ export interface SendMessagePayload {
   /** A unique id from the client. A resend with the same id does not make a second message. */
   clientId: string;
   replyToId?: string;
+  /** Uploaded attachments. A message needs text, attachments, or both. */
+  attachmentIds?: string[];
 }
 
 export interface ReadPayload {

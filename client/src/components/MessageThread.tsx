@@ -4,6 +4,7 @@ import { shortTime } from '@/chat/format';
 import { splitLinks } from '@/chat/linkify';
 import { isNearBottom } from '@/chat/scroll';
 import { buildTimeline } from '@/chat/timeline';
+import { Attachments } from '@/components/Attachments';
 import { usePageVisible } from '@/hooks/usePageVisible';
 
 interface MessageThreadProps {
@@ -240,27 +241,34 @@ function MessageBubble({
             {senderName}
           </span>
         )}
-        <div
-          className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm ${colors} ${corner} ${
-            message.status === 'sending' ? 'opacity-70' : ''
-          }`}
-        >
-          {splitLinks(message.text).map((part, i) =>
-            part.type === 'link' ? (
-              <a
-                key={i}
-                href={part.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={linkColor}
-              >
-                {part.text}
-              </a>
-            ) : (
-              <span key={i}>{part.text}</span>
-            ),
-          )}
-        </div>
+        {message.attachments.length > 0 && (
+          <div className={`mb-0.5 ${message.status === 'sending' ? 'opacity-70' : ''}`}>
+            <Attachments attachments={message.attachments} mine={mine} />
+          </div>
+        )}
+        {message.text && (
+          <div
+            className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm ${colors} ${corner} ${
+              message.status === 'sending' ? 'opacity-70' : ''
+            }`}
+          >
+            {splitLinks(message.text).map((part, i) =>
+              part.type === 'link' ? (
+                <a
+                  key={i}
+                  href={part.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={linkColor}
+                >
+                  {part.text}
+                </a>
+              ) : (
+                <span key={i}>{part.text}</span>
+              ),
+            )}
+          </div>
+        )}
         {(lastInGroup || message.status !== 'sent') && (
           <div className="mt-0.5 text-[11px] text-slate-400">
             {message.status === 'sending' && 'Sending…'}

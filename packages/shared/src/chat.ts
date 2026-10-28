@@ -1,4 +1,6 @@
 /** Another user as the chat shows them. It has no email, so that users cannot collect emails. */
+import type { Attachment } from './media.js';
+
 export interface UserSummary {
   id: string;
   displayName: string;
@@ -49,6 +51,7 @@ export interface Message {
   editedAt: string | null;
   deletedAt: string | null;
   createdAt: string;
+  attachments: Attachment[];
 }
 
 /** Whether a user is connected now, and when the user was last connected. */

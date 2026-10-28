@@ -1,5 +1,6 @@
 import {
   MESSAGE_PREVIEW_LENGTH,
+  type Attachment,
   type ConversationMember,
   type ConversationSummary,
   type Message,
@@ -42,6 +43,7 @@ export type ChatAction =
       clientId: string;
       senderId: string;
       text: string;
+      attachments?: Attachment[];
       createdAt?: string;
     }
   | { type: 'messageFailed'; conversationId: string; clientId: string }
@@ -215,6 +217,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           editedAt: null,
           deletedAt: null,
           createdAt: action.createdAt ?? new Date().toISOString(),
+          attachments: action.attachments ?? [],
           status: 'sending',
         };
         return { ...thread, messages: [...thread.messages, local] };

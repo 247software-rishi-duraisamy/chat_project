@@ -15,6 +15,7 @@ function msg(id: string, senderId: string, extra: Partial<ChatMessage> = {}): Ch
     editedAt: null,
     deletedAt: null,
     createdAt: '2026-10-28T12:00:00.000Z',
+    attachments: [],
     status: 'sent',
     ...extra,
   };
@@ -87,5 +88,42 @@ describe('MessageThread', () => {
   it('shows no sender names in a direct conversation', () => {
     renderThread([msg('m1', 'bob')], null);
     expect(screen.queryByText('Former member')).toBeNull();
+  });
+
+  it('shows images and download cards for attachments', () => {
+    renderThread(
+      [
+        msg('m1', 'bob', {
+          text: '',
+          attachments: [
+            {
+              id: 'a1',
+              fileName: 'cat.png',
+              contentType: 'image/png',
+              size: 2048,
+              width: 400,
+              height: 300,
+            },
+            {
+              id: 'a2',
+              fileName: 'report.pdf',
+              contentType: 'application/pdf',
+              size: 1536,
+              width: null,
+              height: null,
+            },
+          ],
+        }),
+      ],
+      null,
+    );
+
+    expect(screen.getByRole('img', { name: 'cat.png' })).toHaveAttribute(
+      'src',
+      '/api/attachments/a1',
+    );
+    const file = screen.getByRole('link', { name: /report\.pdf/ });
+    expect(file).toHaveAttribute('href', '/api/attachments/a2');
+    expect(file).toHaveTextContent('1.5 KB');
   });
 });
