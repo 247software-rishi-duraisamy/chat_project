@@ -87,7 +87,7 @@ export function createStorage(options: StorageOptions) {
 
     /**
      * A download link. The type and the file name come from the caller, not from the stored file.
-     * Only images show in the browser; all other files download.
+     * With inline: false, the browser downloads the file instead of showing it.
      */
     downloadUrl(
       key: string,

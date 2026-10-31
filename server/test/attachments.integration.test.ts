@@ -75,6 +75,20 @@ describe('messages with attachments', () => {
       );
     });
 
+    it('uses "Video" in the preview of a video without text', async () => {
+      const { alice, bob, conversationId } = await setup();
+      const video = await upload(alice.id, conversationId, 'clip.mp4', 'video/mp4');
+      await chat.createMessage({
+        conversationId,
+        senderId: alice.id,
+        text: '',
+        attachmentIds: [video.id],
+      });
+      expect((await chat.getConversation(conversationId, bob.id))?.lastMessage?.preview).toBe(
+        '🎬 Video',
+      );
+    });
+
     it('refuses a message without text and without attachments', async () => {
       const { alice, conversationId } = await setup();
       await expect(

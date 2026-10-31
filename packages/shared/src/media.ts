@@ -34,9 +34,13 @@ export const FILE_NAME_MAX_LENGTH = 200;
 /** Images that the chat shows. SVG is not in the list, because an SVG file can contain scripts. */
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
 
+/** Videos that the chat plays. */
+export const VIDEO_TYPES = ['video/mp4', 'video/webm'] as const;
+
 /** All the file types that users can send. */
 export const ATTACHMENT_TYPES: readonly string[] = [
   ...IMAGE_TYPES,
+  ...VIDEO_TYPES,
   'application/pdf',
   'text/plain',
   'text/csv',
@@ -51,3 +55,6 @@ export const ATTACHMENT_TYPES: readonly string[] = [
 
 export const isImageType = (contentType: string): boolean =>
   (IMAGE_TYPES as readonly string[]).includes(contentType);
+
+export const isVideoType = (contentType: string): boolean =>
+  (VIDEO_TYPES as readonly string[]).includes(contentType);

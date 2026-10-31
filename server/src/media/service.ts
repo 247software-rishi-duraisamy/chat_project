@@ -5,6 +5,7 @@ import {
   FILE_NAME_MAX_LENGTH,
   MESSAGE_MAX_ATTACHMENTS,
   isImageType,
+  isVideoType,
   type Attachment,
   type CreateUploadRequest,
   type CreateUploadResponse,
@@ -172,7 +173,8 @@ export function createMediaService(deps: { storage: Storage }) {
       return storage.downloadUrl(doc.key, {
         contentType: doc.contentType,
         fileName: doc.fileName,
-        inline: isImageType(doc.contentType),
+        // Images and videos play in the browser. All other files download.
+        inline: isImageType(doc.contentType) || isVideoType(doc.contentType),
       });
     },
   };

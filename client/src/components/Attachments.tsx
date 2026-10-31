@@ -1,14 +1,34 @@
 import { useState } from 'react';
-import { isImageType, type Attachment } from '@letschat/shared';
+import { isImageType, isVideoType, type Attachment } from '@letschat/shared';
 import { fileSize } from '@/chat/format';
 import { refreshSession } from '@/lib/api';
 
 const attachmentUrl = (id: string) => `/api/attachments/${id}`;
 
-/** The images and files of a message. Images show in the chat; other files are download links. */
+/**
+ * The address of an attachment for an img or video element. The access cookie expires after 15 minutes,
+ * and then the request fails, so a failure renews the session one time and loads the file again.
+ */
+function useAttachmentSource(id: string): [src: string, onError: () => void] {
+  const [attempt, setAttempt] = useState(0);
+  const url = attachmentUrl(id);
+
+  async function retry() {
+    if (attempt > 0) return;
+    await refreshSession();
+    setAttempt(1);
+  }
+
+  return [attempt === 0 ? url : `${url}?attempt=${attempt}`, () => void retry()];
+}
+
+/** The attachments of a message: images and videos show in the chat, other files are download links. */
 export function Attachments({ attachments, mine }: { attachments: Attachment[]; mine: boolean }) {
   const images = attachments.filter((a) => isImageType(a.contentType));
-  const files = attachments.filter((a) => !isImageType(a.contentType));
+  const videos = attachments.filter((a) => isVideoType(a.contentType));
+  const files = attachments.filter(
+    (a) => !isImageType(a.contentType) && !isVideoType(a.contentType),
+  );
 
   return (
     <div className={`flex flex-col gap-1 ${mine ? 'items-end' : 'items-start'}`}>
@@ -19,6 +39,9 @@ export function Attachments({ attachments, mine }: { attachments: Attachment[]; 
           ))}
         </div>
       )}
+      {videos.map((video) => (
+        <ChatVideo key={video.id} video={video} />
+      ))}
       {files.map((file) => (
         <a
           key={file.id}
@@ -41,28 +64,16 @@ export function Attachments({ attachments, mine }: { attachments: Attachment[]; 
   );
 }
 
-/**
- * An image of a message. The access cookie expires after 15 minutes, and then the image request fails,
- * so a failed image renews the session one time and loads again.
- */
 function ChatImage({ image }: { image: Attachment }) {
-  const [attempt, setAttempt] = useState(0);
-  const url = attachmentUrl(image.id);
-  const src = attempt === 0 ? url : `${url}?attempt=${attempt}`;
-
-  async function onError() {
-    if (attempt > 0) return;
-    await refreshSession();
-    setAttempt(1);
-  }
+  const [src, onError] = useAttachmentSource(image.id);
 
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="block">
+    <a href={attachmentUrl(image.id)} target="_blank" rel="noopener noreferrer" className="block">
       <img
         src={src}
         alt={image.fileName}
         loading="lazy"
-        onError={() => void onError()}
+        onError={onError}
         width={image.width ?? undefined}
         height={image.height ?? undefined}
         // The known size keeps the space for the image, so that the chat does not jump when it loads.
@@ -74,5 +85,21 @@ function ChatImage({ image }: { image: Attachment }) {
         className="h-auto max-h-72 w-auto max-w-[min(18rem,100%)] rounded-xl bg-slate-100 object-cover dark:bg-slate-800"
       />
     </a>
+  );
+}
+
+function ChatVideo({ video }: { video: Attachment }) {
+  const [src, onError] = useAttachmentSource(video.id);
+
+  return (
+    <video
+      src={src}
+      aria-label={video.fileName}
+      controls
+      // Loads only the first frame and the length, not the whole video.
+      preload="metadata"
+      onError={onError}
+      className="max-h-80 w-full max-w-[min(20rem,100%)] rounded-xl bg-black"
+    />
   );
 }

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import {
   MESSAGE_PREVIEW_LENGTH,
   isImageType,
+  isVideoType,
   type ConversationSummary,
   type Message,
   type MessagePage,
@@ -68,9 +69,9 @@ function previewOf(message: MessageDoc): string {
   if (message.text) return message.text.slice(0, MESSAGE_PREVIEW_LENGTH);
   const first = message.attachments?.[0];
   if (!first) return '';
-  return isImageType(first.contentType)
-    ? '📷 Photo'
-    : `📎 ${first.fileName}`.slice(0, MESSAGE_PREVIEW_LENGTH);
+  if (isImageType(first.contentType)) return '📷 Photo';
+  if (isVideoType(first.contentType)) return '🎬 Video';
+  return `📎 ${first.fileName}`.slice(0, MESSAGE_PREVIEW_LENGTH);
 }
 
 /**

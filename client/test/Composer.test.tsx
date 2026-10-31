@@ -136,6 +136,15 @@ describe('Composer', () => {
       expect(screen.getByText(/logo\.svg.*not allowed/i)).toBeInTheDocument();
     });
 
+    it('accepts MP4 and WebM videos', () => {
+      const { uploads, pick } = setupWithUploads();
+      pick(
+        new File(['v'], 'clip.webm', { type: 'video/webm' }),
+        new File(['v'], 'clip.mp4', { type: 'video/mp4' }),
+      );
+      expect(uploads.map((u) => u.file.name)).toEqual(['clip.webm', 'clip.mp4']);
+    });
+
     it('removes a picked file', async () => {
       const { pick, uploads, send } = setupWithUploads();
       pick(pdf());

@@ -13,6 +13,7 @@ import {
   MESSAGE_MAX_ATTACHMENTS,
   MESSAGE_MAX_LENGTH,
   isImageType,
+  isVideoType,
   type Attachment,
 } from '@letschat/shared';
 import { fileSize } from '@/chat/format';
@@ -255,7 +256,7 @@ function PendingFileView({ item, onRemove }: { item: PendingFile; onRemove(): vo
           aria-hidden="true"
           className="flex h-9 w-9 shrink-0 items-center justify-center text-lg"
         >
-          📄
+          {isVideoType(file.type) ? '🎬' : '📄'}
         </span>
       )}
       <span className="min-w-0 flex-1">

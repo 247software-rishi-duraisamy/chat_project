@@ -90,6 +90,32 @@ describe('MessageThread', () => {
     expect(screen.queryByText('Former member')).toBeNull();
   });
 
+  it('shows a video with a player', () => {
+    renderThread(
+      [
+        msg('m1', 'bob', {
+          text: '',
+          attachments: [
+            {
+              id: 'v1',
+              fileName: 'clip.webm',
+              contentType: 'video/webm',
+              size: 4096,
+              width: null,
+              height: null,
+            },
+          ],
+        }),
+      ],
+      null,
+    );
+
+    const video = screen.getByLabelText('clip.webm');
+    expect(video.tagName).toBe('VIDEO');
+    expect(video).toHaveAttribute('src', '/api/attachments/v1');
+    expect(video).toHaveAttribute('controls');
+  });
+
   it('shows images and download cards for attachments', () => {
     renderThread(
       [

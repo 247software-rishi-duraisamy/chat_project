@@ -175,6 +175,25 @@ describe('media service', () => {
     });
   });
 
+  describe('video', () => {
+    it('accepts MP4 and WebM videos, and lets the browser play them', async () => {
+      const { alice, bob, conversationId } = await setup();
+      for (const contentType of ['video/mp4', 'video/webm']) {
+        const video = await upload(
+          alice.id,
+          conversationId,
+          { contentType, size: 4, content: 'film' },
+          'clip',
+        );
+        await media.claim([video.id], { userId: alice.id, conversationId, messageId: messageId() });
+
+        const res = await fetch((await media.downloadUrl(video.id, bob.id))!);
+        expect(res.headers.get('content-type')).toBe(contentType);
+        expect(res.headers.get('content-disposition')).toMatch(/^inline;/);
+      }
+    });
+  });
+
   describe('downloadUrl', () => {
     it('gives members a download with the stored type, inline for images only', async () => {
       const { alice, bob, conversationId } = await setup();
