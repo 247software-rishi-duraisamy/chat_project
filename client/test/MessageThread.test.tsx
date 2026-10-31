@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, Thread } from '@/chat/chatReducer';
 import { MessageThread } from '@/components/MessageThread';
@@ -103,6 +103,7 @@ describe('MessageThread', () => {
               size: 4096,
               width: null,
               height: null,
+              durationMs: null,
             },
           ],
         }),
@@ -114,6 +115,40 @@ describe('MessageThread', () => {
     expect(video.tagName).toBe('VIDEO');
     expect(video).toHaveAttribute('src', '/api/attachments/v1');
     expect(video).toHaveAttribute('controls');
+  });
+
+  it('shows a voice message with a play button and its length', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    renderThread(
+      [
+        msg('m1', 'bob', {
+          text: '',
+          attachments: [
+            {
+              id: 'v2',
+              fileName: 'Voice message.webm',
+              contentType: 'audio/webm',
+              size: 4096,
+              width: null,
+              height: null,
+              durationMs: 42_000,
+            },
+          ],
+        }),
+      ],
+      null,
+    );
+
+    expect(screen.getByText('0:42')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Play voice message' });
+    fireEvent.click(button);
+    expect(play).toHaveBeenCalled();
+
+    const audio = document.querySelector('audio')!;
+    expect(audio).toHaveAttribute('src', '/api/attachments/v2');
+    fireEvent.play(audio);
+    expect(screen.getByRole('button', { name: 'Pause voice message' })).toBeInTheDocument();
+    play.mockRestore();
   });
 
   it('shows images and download cards for attachments', () => {
@@ -129,6 +164,7 @@ describe('MessageThread', () => {
               size: 2048,
               width: 400,
               height: 300,
+              durationMs: null,
             },
             {
               id: 'a2',
@@ -137,6 +173,7 @@ describe('MessageThread', () => {
               size: 1536,
               width: null,
               height: null,
+              durationMs: null,
             },
           ],
         }),

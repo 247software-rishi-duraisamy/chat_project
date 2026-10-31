@@ -78,9 +78,10 @@ All these endpoints need a login.
 1. The browser asks for an upload link. The server checks the membership, the file type and the size (25 MB max.).
 2. The browser sends the file with PUT directly to the storage. The link is signed for the type and the size, so the storage refuses another file.
 3. `message:send` gets `attachmentIds` (10 max.). The server checks that the sender uploaded each file to this conversation, that the stored size and type match, and that no other message has the file.
-4. A download gets its type and file name from the database. Images and videos show in the browser; other files download.
+4. A download gets its type and file name from the database. Images, videos and voice messages play in the browser; other files download.
 
-- Allowed types: JPEG, PNG, GIF, WebP, MP4 and WebM videos, PDF, text, CSV, ZIP and Office files. SVG and HTML are not allowed, because they can contain scripts.
+- Allowed types: JPEG, PNG, GIF, WebP, MP4 and WebM videos, WebM, Ogg and MP4 audio, PDF, text, CSV, ZIP and Office files. SVG and HTML are not allowed, because they can contain scripts.
+- Voice messages: the 🎤 button records from the microphone, for at most 5 minutes. Chrome records WebM, Firefox Ogg and Safari MP4. The browser sends the length with the upload, because a recorded file often does not contain it. The message sends by itself after the upload; a failed upload can be sent again.
 - The local storage is the `letschat-seaweedfs` container. Its S3 port 8333 is open on this computer only. Its keys in `docker-compose.yml` are for local development only.
 
 ## Groups

@@ -47,6 +47,7 @@ function put(
  * Uploads a file for a message: the server gives a signed link, then the browser sends the file
  * directly to the storage.
  * @param onProgress Gets the sent part of the file, from 0 to 1.
+ * @param details.durationMs The length of a voice message.
  * @returns The attachment, for message:send.
  */
 export async function uploadFile(
@@ -54,6 +55,7 @@ export async function uploadFile(
   file: File,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
+  details: { durationMs?: number } = {},
 ): Promise<Attachment> {
   const created = await authedRequest<CreateUploadResponse>('/api/uploads', {
     method: 'POST',
@@ -63,6 +65,7 @@ export async function uploadFile(
       contentType: file.type,
       size: file.size,
       ...(await imageSize(file)),
+      ...details,
     }),
     signal,
   });

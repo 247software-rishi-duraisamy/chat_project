@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConversationSummary } from '@letschat/shared';
 import {
   avatarColor,
+  clockTime,
   conversationTitle,
   fileSize,
   initials,
@@ -108,5 +109,12 @@ describe('format', () => {
     expect(fileSize(512)).toBe('512 B');
     expect(fileSize(1536)).toBe('1.5 KB');
     expect(fileSize(3.4 * 1024 * 1024)).toBe('3.4 MB');
+  });
+
+  it('shows a length as minutes and seconds', () => {
+    expect(clockTime(0)).toBe('0:00');
+    expect(clockTime(4_900)).toBe('0:04');
+    expect(clockTime(65_000)).toBe('1:05');
+    expect(clockTime(300_000)).toBe('5:00');
   });
 });

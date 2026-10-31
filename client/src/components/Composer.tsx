@@ -16,12 +16,19 @@ import {
   isVideoType,
   type Attachment,
 } from '@letschat/shared';
-import { fileSize } from '@/chat/format';
+import { clockTime, fileSize } from '@/chat/format';
+import {
+  useVoiceRecorder,
+  voiceRecordingSupported,
+  type VoiceClip,
+  type VoiceRecorderState,
+} from '@/chat/useVoiceRecorder';
 
 export type UploadFile = (
   file: File,
   onProgress: (fraction: number) => void,
   signal: AbortSignal,
+  details?: { durationMs?: number },
 ) => Promise<Attachment>;
 
 interface ComposerProps {
@@ -41,6 +48,12 @@ interface PendingFile {
   attachment: Attachment | null;
   error: string | null;
   controller: AbortController;
+}
+
+/** A recorded voice message that uploads, or that did not upload and waits for a retry. */
+interface PendingVoice {
+  status: 'sending' | 'failed';
+  clip: VoiceClip;
 }
 
 /** The box grows with the text up to this height, then it scrolls. */
@@ -64,10 +77,16 @@ function discard(item: PendingFile) {
   if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
 }
 
-/** Enter sends. Shift+Enter starts a new line. Files upload at once, and the message waits for them. */
+/**
+ * Enter sends. Shift+Enter starts a new line. Files upload at once, and the message waits for them.
+ * A voice message sends by itself after its upload.
+ */
 export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<PendingFile[]>([]);
+  const [voice, setVoice] = useState<PendingVoice | null>(null);
+  const voiceControllerRef = useRef<AbortController | null>(null);
+  const recorder = useVoiceRecorder({ onLimit: (clip) => void sendVoice(clip) });
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
   const onTypingRef = useRef(onTyping);
@@ -82,6 +101,7 @@ export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
     () => () => {
       onTypingRef.current?.('');
       for (const f of filesRef.current) discard(f);
+      voiceControllerRef.current?.abort();
     },
     [],
   );
@@ -156,6 +176,28 @@ export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
     change('');
   }
 
+  async function sendVoice(clip: VoiceClip | null) {
+    if (!clip || !uploadFile) return;
+    const controller = new AbortController();
+    voiceControllerRef.current = controller;
+    setVoice({ status: 'sending', clip });
+    try {
+      const attachment = await uploadFile(clip.file, () => {}, controller.signal, {
+        durationMs: clip.durationMs,
+      });
+      // A closed box, for example after a switch to another conversation, must not send.
+      if (controller.signal.aborted) return;
+      onSend('', [attachment]);
+      setVoice(null);
+    } catch {
+      if (!controller.signal.aborted) setVoice({ status: 'failed', clip });
+    }
+  }
+
+  const canRecord = Boolean(uploadFile) && voiceRecordingSupported();
+  const recorderError = recorder.state.status === 'idle' ? recorder.state.error : null;
+  const voiceActive = recorder.state.status !== 'idle' || voice !== null;
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // isComposing: the user is still typing with an input method, for example Japanese.
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -184,58 +226,153 @@ export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
           ))}
         </ul>
       )}
-      <div className="flex items-end gap-2">
-        {uploadFile && (
-          <>
+      {recorderError && (
+        <p role="alert" className="mb-2 text-xs text-rose-700 dark:text-rose-300">
+          {recorderError}
+        </p>
+      )}
+      {voiceActive ? (
+        <VoiceBar
+          recorder={recorder.state}
+          voice={voice}
+          onCancel={recorder.cancel}
+          onSend={() => void recorder.stop().then(sendVoice)}
+          onRetry={() => voice && void sendVoice(voice.clip)}
+          onDiscard={() => setVoice(null)}
+        />
+      ) : (
+        <div className="flex items-end gap-2">
+          {uploadFile && (
+            <>
+              <button
+                type="button"
+                onClick={() => pickerRef.current?.click()}
+                aria-label="Attach files"
+                title="Attach files"
+                className="h-10 rounded-xl px-3 text-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                📎
+              </button>
+              <input
+                ref={pickerRef}
+                type="file"
+                multiple
+                hidden
+                aria-label="Choose files"
+                accept={ATTACHMENT_TYPES.join(',')}
+                onChange={(e) => {
+                  if (e.target.files) addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </>
+          )}
+          <textarea
+            ref={boxRef}
+            aria-label="Message"
+            placeholder="Write a message…"
+            rows={1}
+            maxLength={MESSAGE_MAX_LENGTH}
+            value={text}
+            onChange={(e) => change(e.target.value)}
+            onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              if (uploadFile && e.clipboardData.files.length > 0) {
+                e.preventDefault();
+                addFiles(e.clipboardData.files);
+              }
+            }}
+            className="min-h-10 flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-800"
+          />
+          {canRecord && (
             <button
               type="button"
-              onClick={() => pickerRef.current?.click()}
-              aria-label="Attach files"
-              title="Attach files"
+              onClick={() => void recorder.start()}
+              aria-label="Record voice message"
+              title="Record voice message"
               className="h-10 rounded-xl px-3 text-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
-              📎
+              🎤
             </button>
-            <input
-              ref={pickerRef}
-              type="file"
-              multiple
-              hidden
-              aria-label="Choose files"
-              accept={ATTACHMENT_TYPES.join(',')}
-              onChange={(e) => {
-                if (e.target.files) addFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </>
-        )}
-        <textarea
-          ref={boxRef}
-          aria-label="Message"
-          placeholder="Write a message…"
-          rows={1}
-          maxLength={MESSAGE_MAX_LENGTH}
-          value={text}
-          onChange={(e) => change(e.target.value)}
-          onKeyDown={onKeyDown}
-          onPaste={(e) => {
-            if (uploadFile && e.clipboardData.files.length > 0) {
-              e.preventDefault();
-              addFiles(e.clipboardData.files);
-            }
-          }}
-          className="min-h-10 flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-800"
-        />
-        <button
-          type="submit"
-          disabled={!canSend}
-          className="h-10 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-        >
-          Send
+          )}
+          <button
+            type="submit"
+            disabled={!canSend}
+            className="h-10 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            Send
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+const barButton =
+  'h-10 rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800';
+const sendButton =
+  'h-10 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500';
+
+/** Takes the place of the text box while a voice message records, uploads, or waits for a retry. */
+function VoiceBar(props: {
+  recorder: VoiceRecorderState;
+  voice: PendingVoice | null;
+  onCancel(): void;
+  onSend(): void;
+  onRetry(): void;
+  onDiscard(): void;
+}) {
+  const { recorder, voice } = props;
+
+  if (voice?.status === 'failed') {
+    return (
+      <div className="flex items-center gap-2">
+        <p role="alert" className="flex-1 text-sm text-rose-700 dark:text-rose-300">
+          The voice message was not sent.
+        </p>
+        <button type="button" onClick={props.onDiscard} className={barButton}>
+          Discard
+        </button>
+        <button type="button" onClick={props.onRetry} className={sendButton}>
+          Retry
         </button>
       </div>
-    </form>
+    );
+  }
+
+  if (voice?.status === 'sending' || recorder.status !== 'recording') {
+    return (
+      <p className="flex h-10 items-center text-sm text-slate-500" role="status">
+        {voice ? 'Sending voice message…' : 'Waiting for the microphone…'}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={props.onCancel}
+        aria-label="Cancel recording"
+        title="Cancel recording"
+        className={barButton}
+      >
+        ✕
+      </button>
+      <span className="flex flex-1 items-center gap-2 text-sm" role="timer">
+        <span aria-hidden="true" className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
+        <span className="tabular-nums">{clockTime(recorder.elapsedMs)}</span>
+        <span className="text-slate-500">Recording</span>
+      </span>
+      <button
+        type="button"
+        onClick={props.onSend}
+        aria-label="Send voice message"
+        className={sendButton}
+      >
+        Send
+      </button>
+    </div>
   );
 }
 

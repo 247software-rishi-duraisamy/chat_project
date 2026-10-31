@@ -12,6 +12,7 @@ const attachmentSchema = new Schema(
     size: { type: Number, required: true },
     width: { type: Number, default: null },
     height: { type: Number, default: null },
+    durationMs: { type: Number, default: null },
     messageId: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } },

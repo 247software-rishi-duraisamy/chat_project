@@ -18,6 +18,7 @@ const createUploadSchema = z.object({
   size: z.number().int().positive(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
+  durationMs: z.number().int().positive().optional(),
 });
 
 /** The browser can use the redirect again for this time, so that an image does not load twice. */

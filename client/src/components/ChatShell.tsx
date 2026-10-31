@@ -220,8 +220,8 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               key={`composer:${selected.id}`}
               onSend={send}
               onTyping={(text) => notifyTyping(selected.id, text)}
-              uploadFile={(file, onProgress, signal) =>
-                uploadFile(selected.id, file, onProgress, signal)
+              uploadFile={(file, onProgress, signal, details) =>
+                uploadFile(selected.id, file, onProgress, signal, details)
               }
             />
           </>

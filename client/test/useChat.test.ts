@@ -133,6 +133,7 @@ describe('useChat', () => {
       size: 9,
       width: null,
       height: null,
+      durationMs: null,
     };
 
     act(() => result.current.send('', [attachment]));

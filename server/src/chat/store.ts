@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import {
   MESSAGE_PREVIEW_LENGTH,
+  isAudioType,
   isImageType,
   isVideoType,
   type ConversationSummary,
@@ -60,6 +61,7 @@ function toMessage(doc: MessageDoc): Message {
       size: a.size,
       width: a.width ?? null,
       height: a.height ?? null,
+      durationMs: a.durationMs ?? null,
     })),
   };
 }
@@ -71,6 +73,7 @@ function previewOf(message: MessageDoc): string {
   if (!first) return '';
   if (isImageType(first.contentType)) return '📷 Photo';
   if (isVideoType(first.contentType)) return '🎬 Video';
+  if (isAudioType(first.contentType)) return '🎤 Voice message';
   return `📎 ${first.fileName}`.slice(0, MESSAGE_PREVIEW_LENGTH);
 }
 

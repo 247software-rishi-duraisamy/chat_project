@@ -35,6 +35,7 @@ describe('messages with attachments', () => {
       contentType: type,
       size: 4,
       ...(type.startsWith('image/') && { width: 640, height: 480 }),
+      ...(type.startsWith('audio/') && { durationMs: 4200 }),
     });
     await fetch(created.uploadUrl, { method: 'PUT', body: 'data', headers: created.uploadHeaders });
     return created.attachment;
@@ -86,6 +87,24 @@ describe('messages with attachments', () => {
       });
       expect((await chat.getConversation(conversationId, bob.id))?.lastMessage?.preview).toBe(
         '🎬 Video',
+      );
+    });
+
+    it('keeps the length of a voice message, and uses "Voice message" in the preview', async () => {
+      const { alice, bob, conversationId } = await setup();
+      const voice = await upload(alice.id, conversationId, 'voice.webm', 'audio/webm');
+      const message = (await chat.createMessage({
+        conversationId,
+        senderId: alice.id,
+        text: '',
+        attachmentIds: [voice.id],
+      })) as Message;
+
+      expect(message.attachments[0]?.durationMs).toBe(4200);
+      const history = await chat.listMessages(conversationId, bob.id, { limit: 10 });
+      expect(history?.messages[0]?.attachments[0]?.durationMs).toBe(4200);
+      expect((await chat.getConversation(conversationId, bob.id))?.lastMessage?.preview).toBe(
+        '🎤 Voice message',
       );
     });
 
@@ -164,12 +183,20 @@ describe('messages with attachments', () => {
         .post('/api/uploads')
         .set('Cookie', as(alice))
         .send({ ...body, size: undefined });
+      const badLength = await request(app)
+        .post('/api/uploads')
+        .set('Cookie', as(alice))
+        .send({ ...body, durationMs: 'long' });
       const stranger = await request(app).post('/api/uploads').set('Cookie', as(carol)).send(body);
       const anonymous = await request(app).post('/api/uploads').send(body);
 
-      expect([invalid.status, missing.status, stranger.status, anonymous.status]).toEqual([
-        400, 400, 404, 401,
-      ]);
+      expect([
+        invalid.status,
+        missing.status,
+        badLength.status,
+        stranger.status,
+        anonymous.status,
+      ]).toEqual([400, 400, 400, 404, 401]);
     });
 
     it('GET /api/attachments/:id redirects a member to a short-lived download address', async () => {

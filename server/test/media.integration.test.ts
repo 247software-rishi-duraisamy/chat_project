@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { describe, expect, it } from 'vitest';
-import { ATTACHMENT_MAX_BYTES } from '@letschat/shared';
+import { ATTACHMENT_MAX_BYTES, VOICE_MAX_DURATION_MS } from '@letschat/shared';
 import { createMongoStore } from '../src/auth/mongoStore.js';
 import { createChatStore } from '../src/chat/store.js';
 import { AttachmentError, createMediaService } from '../src/media/service.js';
@@ -70,6 +70,7 @@ describe('media service', () => {
         contentType: 'text/plain',
         size: 5,
         width: null,
+        durationMs: null,
       });
     });
 
@@ -190,6 +191,57 @@ describe('media service', () => {
         const res = await fetch((await media.downloadUrl(video.id, bob.id))!);
         expect(res.headers.get('content-type')).toBe(contentType);
         expect(res.headers.get('content-disposition')).toMatch(/^inline;/);
+      }
+    });
+  });
+
+  describe('audio', () => {
+    it('accepts recorded voice types with their length, and lets the browser play them', async () => {
+      const { alice, bob, conversationId } = await setup();
+      for (const contentType of ['audio/webm', 'audio/ogg', 'audio/mp4']) {
+        const created = await media.createUpload(alice.id, {
+          conversationId,
+          fileName: 'voice',
+          contentType,
+          size: 5,
+          durationMs: 4200,
+        });
+        expect(created.attachment).toMatchObject({ contentType, durationMs: 4200 });
+        await fetch(created.uploadUrl, {
+          method: 'PUT',
+          body: 'voice',
+          headers: created.uploadHeaders,
+        });
+        const [claimed] = await media.claim([created.attachment.id], {
+          userId: alice.id,
+          conversationId,
+          messageId: messageId(),
+        });
+        expect(claimed?.durationMs).toBe(4200);
+
+        const res = await fetch((await media.downloadUrl(created.attachment.id, bob.id))!);
+        expect(res.headers.get('content-type')).toBe(contentType);
+        expect(res.headers.get('content-disposition')).toMatch(/^inline;/);
+      }
+    });
+
+    it('keeps a length only for audio, as whole milliseconds up to the voice limit', async () => {
+      const { alice, conversationId } = await setup();
+      const durationOf = async (contentType: string, durationMs: number) =>
+        (
+          await media.createUpload(alice.id, {
+            conversationId,
+            fileName: 'x',
+            contentType,
+            size: 1,
+            durationMs,
+          })
+        ).attachment.durationMs;
+
+      expect(await durationOf('audio/webm', VOICE_MAX_DURATION_MS)).toBe(VOICE_MAX_DURATION_MS);
+      expect(await durationOf('text/plain', 1000)).toBeNull();
+      for (const bad of [0, -5, 1.5, VOICE_MAX_DURATION_MS + 1]) {
+        expect(await durationOf('audio/webm', bad)).toBeNull();
       }
     });
   });

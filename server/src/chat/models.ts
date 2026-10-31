@@ -52,6 +52,7 @@ const messageAttachmentSchema = new Schema(
     size: { type: Number, required: true },
     width: { type: Number, default: null },
     height: { type: Number, default: null },
+    durationMs: { type: Number, default: null },
   },
   { _id: false },
 );

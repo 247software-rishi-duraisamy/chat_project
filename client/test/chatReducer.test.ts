@@ -348,6 +348,7 @@ describe('chatReducer', () => {
       size: 10,
       width: 4,
       height: 3,
+      durationMs: null,
     };
     const state = chatReducer(withThread([]), {
       type: 'messageSending',

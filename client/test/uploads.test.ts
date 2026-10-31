@@ -44,6 +44,7 @@ const created: CreateUploadResponse = {
     size: 4,
     width: null,
     height: null,
+    durationMs: null,
   },
   uploadUrl: 'http://localhost:8333/bucket/key?X-Amz-Signature=x',
   uploadHeaders: { 'Content-Type': 'application/pdf' },
@@ -61,6 +62,17 @@ describe('uploadFile', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const file = () => new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
+
+  it('sends the length of a voice message with the upload request', async () => {
+    const voice = new File(['ogg'], 'Voice message.ogg', { type: 'audio/ogg' });
+    void uploadFile('c1', voice, () => {}, undefined, { durationMs: 4200 });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({
+      contentType: 'audio/ogg',
+      durationMs: 4200,
+    });
+  });
 
   it('asks for an upload link, sends the file there with progress, and returns the attachment', async () => {
     const progress: number[] = [];

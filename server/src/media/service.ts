@@ -4,6 +4,8 @@ import {
   ATTACHMENT_TYPES,
   FILE_NAME_MAX_LENGTH,
   MESSAGE_MAX_ATTACHMENTS,
+  VOICE_MAX_DURATION_MS,
+  isAudioType,
   isImageType,
   isVideoType,
   type Attachment,
@@ -43,6 +45,7 @@ export function toAttachment(
     size: doc.size,
     width: doc.width ?? null,
     height: doc.height ?? null,
+    durationMs: doc.durationMs ?? null,
   };
 }
 
@@ -53,8 +56,8 @@ function cleanFileName(name: string): string {
   return printable.join('').trim().slice(0, FILE_NAME_MAX_LENGTH);
 }
 
-const imageSide = (value: number | undefined) =>
-  Number.isInteger(value) && value! > 0 && value! <= MAX_IMAGE_SIDE ? value! : null;
+const inRange = (value: number | undefined, max: number) =>
+  Number.isInteger(value) && value! > 0 && value! <= max ? value! : null;
 
 /**
  * Uploads, attachments and downloads. A file belongs to one conversation. A message can use
@@ -100,8 +103,11 @@ export function createMediaService(deps: { storage: Storage }) {
         fileName,
         contentType,
         size,
-        width: image ? imageSide(request.width) : null,
-        height: image ? imageSide(request.height) : null,
+        width: image ? inRange(request.width, MAX_IMAGE_SIDE) : null,
+        height: image ? inRange(request.height, MAX_IMAGE_SIDE) : null,
+        durationMs: isAudioType(contentType)
+          ? inRange(request.durationMs, VOICE_MAX_DURATION_MS)
+          : null,
       });
       return {
         attachment: toAttachment(doc.toObject()),
@@ -173,8 +179,8 @@ export function createMediaService(deps: { storage: Storage }) {
       return storage.downloadUrl(doc.key, {
         contentType: doc.contentType,
         fileName: doc.fileName,
-        // Images and videos play in the browser. All other files download.
-        inline: isImageType(doc.contentType) || isVideoType(doc.contentType),
+        // Images, videos and voice messages play in the browser. All other files download.
+        inline: [isImageType, isVideoType, isAudioType].some((is) => is(doc.contentType)),
       });
     },
   };
