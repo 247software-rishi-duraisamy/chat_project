@@ -1,5 +1,5 @@
 /** Another user as the chat shows them. It has no email, so that users cannot collect emails. */
-import type { Attachment } from './media.js';
+import { isAudioType, isImageType, isVideoType, type Attachment } from './media.js';
 
 export interface UserSummary {
   id: string;
@@ -89,3 +89,25 @@ export const MESSAGE_MAX_LENGTH = 4000;
 export const MESSAGE_PREVIEW_LENGTH = 100;
 export const MESSAGE_PAGE_SIZE = 50;
 export const USER_SEARCH_MIN_LENGTH = 2;
+
+/** The preview of a deleted message. */
+export const DELETED_MESSAGE_PREVIEW = 'Message deleted';
+
+/**
+ * The text for the conversation list. A message without text shows its first attachment.
+ * The server and the client use it, so that both show the same preview.
+ */
+export function messagePreview(message: {
+  text: string;
+  deletedAt?: unknown;
+  attachments: { contentType: string; fileName: string }[];
+}): string {
+  if (message.deletedAt) return DELETED_MESSAGE_PREVIEW;
+  if (message.text) return message.text.slice(0, MESSAGE_PREVIEW_LENGTH);
+  const first = message.attachments[0];
+  if (!first) return '';
+  if (isImageType(first.contentType)) return '📷 Photo';
+  if (isVideoType(first.contentType)) return '🎬 Video';
+  if (isAudioType(first.contentType)) return '🎤 Voice message';
+  return `📎 ${first.fileName}`.slice(0, MESSAGE_PREVIEW_LENGTH);
+}

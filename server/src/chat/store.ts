@@ -1,9 +1,6 @@
 import mongoose from 'mongoose';
 import {
-  MESSAGE_PREVIEW_LENGTH,
-  isAudioType,
-  isImageType,
-  isVideoType,
+  messagePreview,
   type ConversationSummary,
   type Message,
   type MessagePage,
@@ -21,6 +18,17 @@ import {
 export class InvalidReplyError extends Error {
   constructor() {
     super('The reply must be to a message in the same conversation');
+  }
+}
+
+/** A refused edit or delete. NOT_FOUND also hides the messages of other users. */
+export class MessageChangeError extends Error {
+  override name = 'MessageChangeError';
+  constructor(
+    readonly code: 'NOT_FOUND' | 'INVALID',
+    message: string,
+  ) {
+    super(message);
   }
 }
 
@@ -66,17 +74,6 @@ function toMessage(doc: MessageDoc): Message {
   };
 }
 
-/** The text for the conversation list. A message without text shows its first attachment. */
-function previewOf(message: MessageDoc): string {
-  if (message.text) return message.text.slice(0, MESSAGE_PREVIEW_LENGTH);
-  const first = message.attachments?.[0];
-  if (!first) return '';
-  if (isImageType(first.contentType)) return '📷 Photo';
-  if (isVideoType(first.contentType)) return '🎬 Video';
-  if (isAudioType(first.contentType)) return '🎤 Voice message';
-  return `📎 ${first.fileName}`.slice(0, MESSAGE_PREVIEW_LENGTH);
-}
-
 /**
  * Counts the unread messages of the viewer in each conversation, with one query for all conversations.
  * @returns The count for each conversation id. A conversation without unread messages is not in the map.
@@ -100,8 +97,9 @@ async function unreadCounts(
     {
       $match: {
         $or: branches,
-        // System messages, for example "Alice added Bob", are never unread.
+        // System messages, for example "Alice added Bob", and deleted messages are never unread.
         type: 'text',
+        deletedAt: null,
         senderId: { $ne: new mongoose.Types.ObjectId(viewerId) },
       },
     },
@@ -163,11 +161,19 @@ async function recordLastMessage(message: MessageDoc): Promise<void> {
           messageId: message._id,
           senderId: message.senderId,
           type: message.type,
-          preview: previewOf(message),
+          preview: messagePreview(message),
           createdAt: message.createdAt,
         },
       },
     },
+  );
+}
+
+/** Shows the new text of the message in the conversation list, when it is the last message. */
+async function updateLastPreview(message: MessageDoc): Promise<void> {
+  await ConversationModel.updateOne(
+    { _id: message.conversationId, 'lastMessage.messageId': message._id },
+    { $set: { 'lastMessage.preview': messagePreview(message) } },
   );
 }
 
@@ -182,6 +188,33 @@ const memberFilter = (conversationId: string, userId: string) => ({
  */
 export function createChatStore(deps: { media?: MediaService } = {}) {
   const { media } = deps;
+
+  /**
+   * An own text message that is not deleted, while the user is still a member.
+   * @throws MessageChangeError NOT_FOUND for all other messages.
+   */
+  async function changeableMessage(messageId: string, userId: string) {
+    const notFound = new MessageChangeError('NOT_FOUND', 'Message not found');
+    if (!isObjectId(messageId) || !isObjectId(userId)) throw notFound;
+    const filter = { _id: messageId, senderId: userId, type: 'text' as const, deletedAt: null };
+    const doc = await MessageModel.findOne(filter).lean<MessageDoc>();
+    if (!doc) throw notFound;
+    const member = await ConversationModel.exists(
+      memberFilter(doc.conversationId.toString(), userId),
+    );
+    if (!member) throw notFound;
+    /** Applies the change only while the message is still changeable, for example not deleted in parallel. */
+    const update = async (change: mongoose.UpdateQuery<MessageDoc>) => {
+      const updated = await MessageModel.findOneAndUpdate(filter, change, {
+        returnDocument: 'after',
+      }).lean<MessageDoc>();
+      if (!updated) throw notFound;
+      await updateLastPreview(updated);
+      return updated;
+    };
+    return { doc, update };
+  }
+
   return {
     /** Finds users by the start of the display name or by the exact email. */
     async searchUsers(query: string, excludeUserId: string): Promise<UserSummary[]> {
@@ -334,6 +367,41 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
         }),
       ]);
       return toMessage(message);
+    },
+
+    /**
+     * Changes the text of an own message. The same text changes nothing.
+     * @returns The message for all members.
+     * @throws MessageChangeError NOT_FOUND for a message that the user cannot change, INVALID for
+     * empty text in a message without attachments.
+     */
+    async editMessage(messageId: string, userId: string, text: string): Promise<Message> {
+      const { doc, update } = await changeableMessage(messageId, userId);
+      const trimmed = text.trim();
+      if (!trimmed && doc.attachments.length === 0) {
+        throw new MessageChangeError('INVALID', 'A message needs text or an attachment');
+      }
+      if (trimmed === doc.text) return toMessage(doc);
+      return toMessage(await update({ $set: { text: trimmed, editedAt: new Date() } }));
+    },
+
+    /**
+     * Deletes an own message for all members: the message stays as "deleted", without text and files.
+     * @returns The deleted message for all members.
+     * @throws MessageChangeError NOT_FOUND for a message that the user cannot delete.
+     */
+    async deleteMessage(messageId: string, userId: string): Promise<Message> {
+      const { doc, update } = await changeableMessage(messageId, userId);
+      const deleted = await update({ $set: { text: '', attachments: [], deletedAt: new Date() } });
+      if (doc.attachments.length > 0 && media) {
+        try {
+          await media.discard(messageId);
+        } catch (err) {
+          // The message is deleted already. Only the stored files stay behind.
+          console.warn(`[chat] could not delete the files of message ${messageId}:`, err);
+        }
+      }
+      return toMessage(deleted);
     },
 
     /**

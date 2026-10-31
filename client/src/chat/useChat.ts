@@ -3,6 +3,7 @@ import type {
   Attachment,
   ConversationSummary,
   Message,
+  MessageChangeResult,
   ReadEvent,
   SendMessagePayload,
   UserSummary,
@@ -14,6 +15,8 @@ import { chatReducer, createChatState } from './chatReducer';
 
 /** After this time without an acknowledgement, a message shows as failed. */
 const SEND_TIMEOUT_MS = 10_000;
+
+const NO_ANSWER = 'The server did not answer. Try again.';
 
 /**
  * The chat state of the logged-in user, kept up to date from the API and the socket.
@@ -64,6 +67,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
       if (!known) void loadConversations();
       dispatch({ type: 'messageReceived', message });
     };
+    const onUpdated = (message: Message) => dispatch({ type: 'messageUpdated', message });
     const onRead = (event: ReadEvent) => dispatch({ type: 'conversationRead', ...event });
     const onUserUpdated = (user: UserSummary) => dispatch({ type: 'userUpdated', user });
     const onRemoved = ({ conversationId }: { conversationId: string }) =>
@@ -81,6 +85,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
 
     socket.on('connect', onConnect);
     socket.on('message:new', onMessage);
+    socket.on('message:updated', onUpdated);
     socket.on('conversation:read', onRead);
     socket.on('user:updated', onUserUpdated);
     socket.on('conversation:changed', onChanged);
@@ -88,6 +93,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     return () => {
       socket.off('connect', onConnect);
       socket.off('message:new', onMessage);
+      socket.off('message:updated', onUpdated);
       socket.off('conversation:read', onRead);
       socket.off('user:updated', onUserUpdated);
       socket.off('conversation:changed', onChanged);
@@ -160,6 +166,42 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     [emitSend],
   );
 
+  /**
+   * Gives a promise and the acknowledgement for an edit or a delete. A changed message replaces
+   * the old one at once; the other members get it from the server.
+   */
+  const changeAck = useCallback(() => {
+    let resolve!: (error: string | null) => void;
+    const done = new Promise<string | null>((r) => (resolve = r));
+    const ack = (err: Error | null, result?: MessageChangeResult) => {
+      if (err || !result) return resolve(NO_ANSWER);
+      if (!result.ok) return resolve(result.error);
+      dispatch({ type: 'messageUpdated', message: result.message });
+      resolve(null);
+    };
+    return { done, ack };
+  }, []);
+
+  /** Changes the text of an own message. @returns Null, or the reason why it did not change. */
+  const editMessage = useCallback(
+    (messageId: string, text: string) => {
+      const { done, ack } = changeAck();
+      socket.timeout(SEND_TIMEOUT_MS).emit('message:edit', { messageId, text }, ack);
+      return done;
+    },
+    [socket, changeAck],
+  );
+
+  /** Deletes an own message for all members. @returns Null, or the reason why it was not deleted. */
+  const deleteMessage = useCallback(
+    (messageId: string) => {
+      const { done, ack } = changeAck();
+      socket.timeout(SEND_TIMEOUT_MS).emit('message:delete', { messageId }, ack);
+      return done;
+    },
+    [socket, changeAck],
+  );
+
   const loadOlder = useCallback(async () => {
     const conversationId = selectedRef.current;
     const before = conversationId ? stateRef.current.threads[conversationId]?.nextCursor : null;
@@ -212,6 +254,8 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     state,
     send,
     retry,
+    editMessage,
+    deleteMessage,
     loadOlder,
     markRead,
     openDirect,

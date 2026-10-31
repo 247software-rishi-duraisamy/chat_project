@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, Thread } from '@/chat/chatReducer';
 import { MessageThread } from '@/components/MessageThread';
@@ -188,5 +188,98 @@ describe('MessageThread', () => {
     const file = screen.getByRole('link', { name: /report\.pdf/ });
     expect(file).toHaveAttribute('href', '/api/attachments/a2');
     expect(file).toHaveTextContent('1.5 KB');
+  });
+
+  describe('edit and delete', () => {
+    function renderWithActions(messages: ChatMessage[]) {
+      const onEdit = vi.fn<(id: string, text: string) => Promise<string | null>>(async () => null);
+      const onDelete = vi.fn<(id: string) => Promise<string | null>>(async () => null);
+      render(
+        <MessageThread
+          thread={thread(messages)}
+          myUserId="me"
+          readUpTo={null}
+          onLoadOlder={vi.fn()}
+          onRetry={vi.fn()}
+          onRead={vi.fn()}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />,
+      );
+      return { onEdit, onDelete };
+    }
+
+    const options = () => screen.getByRole('button', { name: 'Message options' });
+
+    it('edits an own message with Enter, and cancels with Escape', async () => {
+      const { onEdit } = renderWithActions([msg('m1', 'me', { text: 'helo' })]);
+
+      fireEvent.click(options());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const box = screen.getByRole('textbox', { name: 'Edit message' });
+      expect(box).toHaveValue('helo');
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull();
+      expect(onEdit).not.toHaveBeenCalled();
+
+      fireEvent.click(options());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Edit message' }), {
+        target: { value: 'hello' },
+      });
+      await act(async () => {
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Edit message' }), { key: 'Enter' });
+      });
+      expect(onEdit).toHaveBeenCalledWith('m1', 'hello');
+      expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull();
+    });
+
+    it('keeps the edit box open and shows the error of a refused edit', async () => {
+      const { onEdit } = renderWithActions([msg('m1', 'me', { text: 'helo' })]);
+      onEdit.mockResolvedValue('Message not found');
+
+      fireEvent.click(options());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Message not found');
+      expect(screen.getByRole('textbox', { name: 'Edit message' })).toBeInTheDocument();
+    });
+
+    it('deletes an own message after a confirmation', async () => {
+      const { onDelete } = renderWithActions([msg('m1', 'me')]);
+
+      fireEvent.click(options());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      expect(onDelete).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Delete for everyone' }));
+      });
+
+      expect(onDelete).toHaveBeenCalledWith('m1');
+    });
+
+    it('has no options for messages of others, unsent messages and deleted messages', () => {
+      renderWithActions([
+        msg('m1', 'bob'),
+        msg('m2', 'me', { text: '', deletedAt: '2026-10-28T12:05:00.000Z' }),
+        msg('local:x', 'me', { status: 'sending', clientId: 'x' }),
+      ]);
+      expect(screen.queryByRole('button', { name: 'Message options' })).toBeNull();
+    });
+
+    it('marks an edited message and shows a placeholder for a deleted message', () => {
+      renderThread(
+        [
+          msg('m1', 'bob', { text: 'fixed', editedAt: '2026-10-28T12:01:00.000Z' }),
+          msg('m2', 'me', { text: '', deletedAt: '2026-10-28T12:05:00.000Z' }),
+        ],
+        null,
+      );
+      expect(screen.getByText('edited')).toBeInTheDocument();
+      expect(screen.getByText('This message was deleted')).toBeInTheDocument();
+    });
   });
 });

@@ -9,6 +9,8 @@ import {
   PRESENCE_QUERY_MAX,
   SOCKET_UNAUTHORIZED,
   type ClientToServerEvents,
+  type Message,
+  type MessageChangeResult,
   type SendMessageResult,
   type ServerToClientEvents,
   type UserSummary,
@@ -16,7 +18,7 @@ import {
 import { ACCESS_COOKIE } from './auth/cookies.js';
 import type { TokenService } from './auth/tokens.js';
 import type { ChatNotifier } from './chat/notifier.js';
-import { InvalidReplyError, type ChatStore } from './chat/store.js';
+import { InvalidReplyError, MessageChangeError, type ChatStore } from './chat/store.js';
 import { AttachmentError } from './media/service.js';
 import type { PresenceService } from './presence/service.js';
 
@@ -46,6 +48,9 @@ const sendMessageSchema = z
   .refine((m) => m.text.length > 0 || (m.attachmentIds?.length ?? 0) > 0, {
     message: 'A message needs text or an attachment',
   });
+
+const editSchema = z.object({ messageId: objectId, text: z.string().max(MESSAGE_MAX_LENGTH) });
+const deleteSchema = z.object({ messageId: objectId });
 
 const readSchema = z.object({ conversationId: objectId, messageId: objectId });
 const typingSchema = z.object({ conversationId: objectId, typing: z.boolean() });
@@ -153,6 +158,40 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
         console.error('[socket] message:send failed:', err);
         reply({ ok: false, error: 'Could not send the message' });
       }
+    });
+
+    /** Runs an edit or a delete, and sends the changed message to all members. */
+    async function changeMessage(
+      action: string,
+      change: () => Promise<Message>,
+      reply: (result: MessageChangeResult) => void,
+    ) {
+      try {
+        const message = await change();
+        const members = await chat.memberIds(message.conversationId);
+        io.to(members.map(userRoom)).emit('message:updated', message);
+        reply({ ok: true, message });
+      } catch (err) {
+        if (err instanceof MessageChangeError) return reply({ ok: false, error: err.message });
+        console.error(`[socket] message:${action} failed:`, err);
+        reply({ ok: false, error: 'Could not change the message' });
+      }
+    }
+
+    socket.on('message:edit', async (payload, ack) => {
+      const reply = (result: MessageChangeResult) => typeof ack === 'function' && ack(result);
+      const parsed = editSchema.safeParse(payload);
+      if (!parsed.success) return reply({ ok: false, error: 'Invalid message' });
+      const { messageId, text } = parsed.data;
+      await changeMessage('edit', () => chat.editMessage(messageId, userId, text), reply);
+    });
+
+    socket.on('message:delete', async (payload, ack) => {
+      const reply = (result: MessageChangeResult) => typeof ack === 'function' && ack(result);
+      const parsed = deleteSchema.safeParse(payload);
+      if (!parsed.success) return reply({ ok: false, error: 'Invalid message' });
+      const { messageId } = parsed.data;
+      await changeMessage('delete', () => chat.deleteMessage(messageId, userId), reply);
     });
 
     socket.on('conversation:read', async (payload) => {

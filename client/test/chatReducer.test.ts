@@ -360,4 +360,63 @@ describe('chatReducer', () => {
     });
     expect(state.threads[C1]?.messages[0]?.attachments).toEqual([attachment]);
   });
+
+  describe('edited and deleted messages', () => {
+    it('replaces the message and the preview when the last message changes', () => {
+      const first = message('first');
+      const last = message('helo');
+      let state = withThread([first]);
+      state = chatReducer(state, { type: 'messageReceived', message: last });
+
+      const edited = { ...last, text: 'hello', editedAt: '2026-01-03T00:00:00.000Z' };
+      state = chatReducer(state, { type: 'messageUpdated', message: edited });
+      expect(texts(state)).toEqual(['first:sent', 'hello:sent']);
+      expect(state.threads[C1]?.messages[1]?.editedAt).toBe(edited.editedAt);
+      expect(state.conversations.find((c) => c.id === C1)?.lastMessage?.preview).toBe('hello');
+
+      const deleted = { ...last, text: '', deletedAt: '2026-01-04T00:00:00.000Z' };
+      state = chatReducer(state, { type: 'messageUpdated', message: deleted });
+      expect(state.conversations.find((c) => c.id === C1)?.lastMessage?.preview).toBe(
+        'Message deleted',
+      );
+    });
+
+    it('keeps the preview and the unread count when an older message changes', () => {
+      const old = message('old');
+      let state = withThread([old]);
+      state = chatReducer(state, { type: 'messageReceived', message: message('new') });
+      const before = state.conversations.find((c) => c.id === C1)!;
+
+      state = chatReducer(state, {
+        type: 'messageUpdated',
+        message: { ...old, text: 'old, edited' },
+      });
+
+      const after = state.conversations.find((c) => c.id === C1)!;
+      expect(after.lastMessage?.preview).toBe('new');
+      expect(after.unreadCount).toBe(before.unreadCount);
+      expect(texts(state)).toEqual(['old, edited:sent', 'new:sent']);
+    });
+
+    it('shows the attachment in the preview of a new message without text', () => {
+      let state = withThread([]);
+      state = chatReducer(state, {
+        type: 'messageReceived',
+        message: message('', {
+          attachments: [
+            {
+              id: 'a1',
+              fileName: 'cat.png',
+              contentType: 'image/png',
+              size: 1,
+              width: null,
+              height: null,
+              durationMs: null,
+            },
+          ],
+        }),
+      });
+      expect(state.conversations.find((c) => c.id === C1)?.lastMessage?.preview).toBe('📷 Photo');
+    });
+  });
 });

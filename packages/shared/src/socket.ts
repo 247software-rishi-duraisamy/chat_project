@@ -33,11 +33,27 @@ export interface TypingEvent extends TypingPayload {
 
 export type SendMessageResult = { ok: true; message: Message } | { ok: false; error: string };
 
+/** Changes the text of an own message. A message with attachments can have empty text. */
+export interface EditMessagePayload {
+  messageId: string;
+  text: string;
+}
+
+/** Deletes an own message for all members. Its text and its files are removed. */
+export interface DeleteMessagePayload {
+  messageId: string;
+}
+
+/** The changed message, or the reason why the change was refused. */
+export type MessageChangeResult = SendMessageResult;
+
 /** Events that the server sends to a client. */
 export interface ServerToClientEvents {
   'server:welcome': (payload: { socketId: string; userId: string; serverTime: string }) => void;
   /** A new message in a conversation of the user. The sender's other tabs get it too. */
   'message:new': (message: Message) => void;
+  /** A message was edited or deleted. Replace the message with the same id. */
+  'message:updated': (message: Message) => void;
   /** A member read messages. The members and the reader's other tabs get it. */
   'conversation:read': (event: ReadEvent) => void;
   /** Another member started or stopped typing. */
@@ -56,6 +72,11 @@ export interface ServerToClientEvents {
 export interface ClientToServerEvents {
   'client:ping': (ack: (payload: { serverTime: string }) => void) => void;
   'message:send': (payload: SendMessagePayload, ack: (result: SendMessageResult) => void) => void;
+  'message:edit': (payload: EditMessagePayload, ack: (result: MessageChangeResult) => void) => void;
+  'message:delete': (
+    payload: DeleteMessagePayload,
+    ack: (result: MessageChangeResult) => void,
+  ) => void;
   'conversation:read': (payload: ReadPayload) => void;
   typing: (payload: TypingPayload) => void;
   /** The presence of users who share a conversation with you. Other users are left out. */

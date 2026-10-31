@@ -291,4 +291,68 @@ describe('useChat', () => {
       expect(result.current.state.conversations.map((c) => c.id)).toContain('g1');
     });
   });
+
+  describe('edit and delete', () => {
+    async function withMessage() {
+      const view = await setup();
+      view.rerender({ selectedId: 'c1' });
+      await waitFor(() => expect(view.result.current.state.threads.c1?.loaded).toBe(true));
+      act(() => view.result.current.send('helo'));
+      const message = stored(view.sent[0]!.payload);
+      act(() => view.sent[0]!.ack(null, { ok: true, message }));
+      return { ...view, message };
+    }
+
+    it('edits a message over the socket and shows the answer of the server', async () => {
+      const { result, sent, message } = await withMessage();
+
+      let outcome: Promise<string | null> = Promise.resolve(null);
+      act(() => {
+        outcome = result.current.editMessage(message.id, 'hello');
+      });
+      expect(sent[1]).toMatchObject({
+        event: 'message:edit',
+        payload: { messageId: message.id, text: 'hello' },
+      });
+      const edited = { ...message, text: 'hello', editedAt: '2026-01-03T00:00:00.000Z' };
+      act(() => sent[1]!.ack(null, { ok: true, message: edited }));
+
+      await expect(outcome).resolves.toBeNull();
+      expect(result.current.state.threads.c1?.messages[0]?.text).toBe('hello');
+    });
+
+    it('deletes a message, and gives the error of a refused or timed-out change', async () => {
+      const { result, sent, message } = await withMessage();
+
+      let refused: Promise<string | null> = Promise.resolve(null);
+      let timedOut: Promise<string | null> = Promise.resolve(null);
+      act(() => {
+        refused = result.current.deleteMessage(message.id);
+        timedOut = result.current.deleteMessage(message.id);
+      });
+      expect(sent[1]).toMatchObject({
+        event: 'message:delete',
+        payload: { messageId: message.id },
+      });
+      act(() => sent[1]!.ack(null, { ok: false, error: 'Message not found' }));
+      act(() => sent[2]!.ack(new Error('timeout')));
+
+      await expect(refused).resolves.toBe('Message not found');
+      await expect(timedOut).resolves.toBe('The server did not answer. Try again.');
+    });
+
+    it('applies a change from the server', async () => {
+      const { result, serverEmit, message } = await withMessage();
+
+      act(() => {
+        serverEmit('message:updated', {
+          ...message,
+          text: '',
+          deletedAt: '2026-01-03T00:00:00.000Z',
+        });
+      });
+
+      expect(result.current.state.threads.c1?.messages[0]?.deletedAt).not.toBeNull();
+    });
+  });
 });

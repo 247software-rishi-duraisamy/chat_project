@@ -1,5 +1,5 @@
 import {
-  MESSAGE_PREVIEW_LENGTH,
+  messagePreview,
   type Attachment,
   type ConversationMember,
   type ConversationSummary,
@@ -49,6 +49,8 @@ export type ChatAction =
   | { type: 'messageFailed'; conversationId: string; clientId: string }
   /** A stored message: the acknowledgement of a send, or a message:new event. */
   | { type: 'messageReceived'; message: Message }
+  /** A stored message was edited or deleted. */
+  | { type: 'messageUpdated'; message: Message }
   /** A member read the conversation up to lastReadId. The member can be you. */
   | ({ type: 'conversationRead' } & ReadEvent)
   | { type: 'userUpdated'; user: UserSummary }
@@ -158,7 +160,7 @@ function withMessage(state: ChatState, message: Message): ChatState {
         id: message.id,
         senderId: message.senderId,
         type: message.type,
-        preview: message.text.slice(0, MESSAGE_PREVIEW_LENGTH),
+        preview: messagePreview(message),
         createdAt: message.createdAt,
       },
     };
@@ -245,6 +247,26 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         }));
       }
       return withMessage(next, message);
+    }
+
+    case 'messageUpdated': {
+      const { message } = action;
+      let next = state;
+      if (state.threads[message.conversationId]) {
+        next = updateThread(state, message.conversationId, (thread) => ({
+          ...thread,
+          messages: thread.messages.map((m) =>
+            m.status === 'sent' && m.id === message.id ? asSent(message) : m,
+          ),
+        }));
+      }
+      // Only the last message shows in the list. A change does not make a message new or unread.
+      const conversations = next.conversations.map((c) =>
+        c.id === message.conversationId && c.lastMessage?.id === message.id
+          ? { ...c, lastMessage: { ...c.lastMessage, preview: messagePreview(message) } }
+          : c,
+      );
+      return { ...next, conversations };
     }
 
     case 'conversationRead': {

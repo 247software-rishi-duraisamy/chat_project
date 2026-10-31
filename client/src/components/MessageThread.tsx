@@ -5,6 +5,7 @@ import { splitLinks } from '@/chat/linkify';
 import { isNearBottom } from '@/chat/scroll';
 import { buildTimeline } from '@/chat/timeline';
 import { Attachments } from '@/components/Attachments';
+import { EditBox, MessageMenu } from '@/components/MessageActions';
 import { usePageVisible } from '@/hooks/usePageVisible';
 
 interface MessageThreadProps {
@@ -18,6 +19,9 @@ interface MessageThreadProps {
   onRetry(clientId: string): void;
   /** Called with the newest stored message while the reader can see it. */
   onRead(messageId: string): void;
+  /** Without onEdit and onDelete, your messages have no options. They give null, or an error. */
+  onEdit?(messageId: string, text: string): Promise<string | null>;
+  onDelete?(messageId: string): Promise<string | null>;
 }
 
 /**
@@ -35,6 +39,8 @@ export function MessageThread({
   onLoadOlder,
   onRetry,
   onRead,
+  onEdit,
+  onDelete,
 }: MessageThreadProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -181,6 +187,8 @@ export function MessageThread({
                     : null
                 }
                 onRetry={onRetry}
+                onEdit={onEdit}
+                onDelete={onDelete}
               />
             ),
           )}
@@ -209,6 +217,8 @@ interface MessageBubbleProps {
   /** The name above the bubble, for the first message of a group from another member. */
   senderName: string | null;
   onRetry(clientId: string): void;
+  onEdit?(messageId: string, text: string): Promise<string | null>;
+  onDelete?(messageId: string): Promise<string | null>;
 }
 
 function MessageBubble({
@@ -219,8 +229,13 @@ function MessageBubble({
   read,
   senderName,
   onRetry,
+  onEdit,
+  onDelete,
 }: MessageBubbleProps) {
+  const [editing, setEditing] = useState(false);
   const failed = message.status === 'failed';
+  const deleted = message.deletedAt !== null;
+  const canChange = mine && message.status === 'sent' && !deleted && onEdit && onDelete;
   const colors = failed
     ? 'bg-rose-600 text-white'
     : mine
@@ -233,44 +248,72 @@ function MessageBubble({
 
   return (
     <li
-      className={`flex ${mine ? 'justify-end' : 'justify-start'} ${firstInGroup ? 'mt-3' : 'mt-0.5'}`}
+      className={`group flex items-start gap-1 ${mine ? 'justify-end' : 'justify-start'} ${firstInGroup ? 'mt-3' : 'mt-0.5'}`}
     >
+      {canChange && !editing && (
+        <MessageMenu
+          mine={mine}
+          onEdit={() => setEditing(true)}
+          onDelete={() => onDelete(message.id)}
+        />
+      )}
       <div className={`flex max-w-[75%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
         {senderName && (
           <span className="mb-0.5 ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">
             {senderName}
           </span>
         )}
+        {deleted && (
+          <div
+            className={`rounded-2xl border border-slate-200 px-3.5 py-2 text-sm italic text-slate-400 dark:border-slate-700 ${corner}`}
+          >
+            This message was deleted
+          </div>
+        )}
         {message.attachments.length > 0 && (
           <div className={`mb-0.5 ${message.status === 'sending' ? 'opacity-70' : ''}`}>
             <Attachments attachments={message.attachments} mine={mine} />
           </div>
         )}
-        {message.text && (
-          <div
-            className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm ${colors} ${corner} ${
-              message.status === 'sending' ? 'opacity-70' : ''
-            }`}
-          >
-            {splitLinks(message.text).map((part, i) =>
-              part.type === 'link' ? (
-                <a
-                  key={i}
-                  href={part.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={linkColor}
-                >
-                  {part.text}
-                </a>
-              ) : (
-                <span key={i}>{part.text}</span>
-              ),
-            )}
-          </div>
+        {editing && canChange ? (
+          <EditBox
+            initialText={message.text}
+            allowEmpty={message.attachments.length > 0}
+            onCancel={() => setEditing(false)}
+            onSave={async (text) => {
+              const failure = await onEdit(message.id, text);
+              if (!failure) setEditing(false);
+              return failure;
+            }}
+          />
+        ) : (
+          message.text && (
+            <div
+              className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm ${colors} ${corner} ${
+                message.status === 'sending' ? 'opacity-70' : ''
+              }`}
+            >
+              {splitLinks(message.text).map((part, i) =>
+                part.type === 'link' ? (
+                  <a
+                    key={i}
+                    href={part.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={linkColor}
+                  >
+                    {part.text}
+                  </a>
+                ) : (
+                  <span key={i}>{part.text}</span>
+                ),
+              )}
+            </div>
+          )
         )}
-        {(lastInGroup || message.status !== 'sent') && (
+        {(lastInGroup || message.status !== 'sent' || (message.editedAt && !deleted)) && (
           <div className="mt-0.5 text-[11px] text-slate-400">
+            {message.editedAt && !deleted && <span className="mr-1">edited</span>}
             {message.status === 'sending' && 'Sending…'}
             {message.status === 'sent' && shortTime(message.createdAt)}
             {message.status === 'sent' && mine && (

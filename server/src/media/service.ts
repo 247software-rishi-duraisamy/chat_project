@@ -164,6 +164,17 @@ export function createMediaService(deps: { storage: Storage }) {
     release,
 
     /**
+     * Deletes the files of a deleted message. The records go first, so that no download link
+     * is possible even when the storage fails.
+     */
+    async discard(messageId: string): Promise<void> {
+      const docs = await AttachmentModel.find({ messageId }, { key: 1 }).lean<AttachmentDoc[]>();
+      if (docs.length === 0) return;
+      await AttachmentModel.deleteMany({ _id: { $in: docs.map((d) => d._id) } });
+      await Promise.all(docs.map((d) => storage.remove(d.key)));
+    },
+
+    /**
      * A download link for a member of the conversation. A file that no message uses yet
      * is visible to its uploader only.
      * @returns Null when the file does not exist or the user may not see it.
