@@ -11,6 +11,7 @@ function msg(id: string, senderId: string, extra: Partial<ChatMessage> = {}): Ch
     type: 'text',
     text: `text ${id}`,
     replyToId: null,
+    replyTo: null,
     clientId: null,
     editedAt: null,
     deletedAt: null,
@@ -280,6 +281,65 @@ describe('MessageThread', () => {
       );
       expect(screen.getByText('edited')).toBeInTheDocument();
       expect(screen.getByText('This message was deleted')).toBeInTheDocument();
+    });
+  });
+
+  describe('replies', () => {
+    function renderWithReply(messages: ChatMessage[]) {
+      const onReply = vi.fn();
+      render(
+        <MessageThread
+          thread={thread(messages)}
+          myUserId="me"
+          readUpTo={null}
+          memberNames={{ me: 'Me', bob: 'Bob Smith' }}
+          onLoadOlder={vi.fn()}
+          onRetry={vi.fn()}
+          onRead={vi.fn()}
+          onReply={onReply}
+        />,
+      );
+      return onReply;
+    }
+
+    it('offers Reply for the message of another member', () => {
+      const original = msg('m1', 'bob', { text: 'question?' });
+      const onReply = renderWithReply([original]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Message options' }));
+      expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Reply' }));
+
+      expect(onReply).toHaveBeenCalledWith(original);
+    });
+
+    it('shows the quote of the original, and scrolls to it on a click', () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      renderWithReply([
+        msg('m1', 'bob', { text: 'question?' }),
+        msg('m2', 'me', {
+          text: 'answer',
+          replyToId: 'm1',
+          replyTo: { id: 'm1', senderId: 'bob', preview: 'question?', deleted: false },
+        }),
+      ]);
+
+      const quote = screen.getByRole('button', { name: /Reply to Bob Smith: question\?/ });
+      fireEvent.click(quote);
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    });
+
+    it('names your own message "You" in a quote', () => {
+      renderWithReply([
+        msg('m2', 'bob', {
+          text: 'ok',
+          replyToId: 'm1',
+          replyTo: { id: 'm1', senderId: 'me', preview: 'my plan', deleted: false },
+        }),
+      ]);
+      expect(screen.getByRole('button', { name: 'Reply to You: my plan' })).toBeInTheDocument();
     });
   });
 });

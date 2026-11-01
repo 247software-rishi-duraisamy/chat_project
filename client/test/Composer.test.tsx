@@ -294,4 +294,24 @@ describe('Composer', () => {
       expect(onSend).not.toHaveBeenCalled();
     });
   });
+
+  describe('replies', () => {
+    it('shows the message that you reply to, and cancels the reply with the button or Escape', () => {
+      const onCancelReply = vi.fn();
+      render(
+        <Composer
+          onSend={vi.fn()}
+          replyTo={{ senderName: 'Bob', preview: 'question?' }}
+          onCancelReply={onCancelReply}
+        />,
+      );
+
+      expect(screen.getByText('Replying to Bob')).toBeInTheDocument();
+      expect(screen.getByText('question?')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel reply' }));
+      fireEvent.keyDown(screen.getByRole('textbox', { name: /message/i }), { key: 'Escape' });
+
+      expect(onCancelReply).toHaveBeenCalledTimes(2);
+    });
+  });
 });

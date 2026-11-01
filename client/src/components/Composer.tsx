@@ -37,6 +37,9 @@ interface ComposerProps {
   onTyping?(text: string): void;
   /** Without it, the composer has no attach button. */
   uploadFile?: UploadFile;
+  /** The message that the next message answers. The caller adds it to the send. */
+  replyTo?: { senderName: string; preview: string } | null;
+  onCancelReply?(): void;
 }
 
 interface PendingFile {
@@ -81,7 +84,7 @@ function discard(item: PendingFile) {
  * Enter sends. Shift+Enter starts a new line. Files upload at once, and the message waits for them.
  * A voice message sends by itself after its upload.
  */
-export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
+export function Composer({ onSend, onTyping, uploadFile, replyTo, onCancelReply }: ComposerProps) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [voice, setVoice] = useState<PendingVoice | null>(null);
@@ -105,6 +108,13 @@ export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
     },
     [],
   );
+
+  // A new reply puts the cursor in the box, so that the user can type the answer at once.
+  // A text key, because the caller makes a new replyTo object on each render.
+  const replyKey = replyTo ? `${replyTo.senderName}\n${replyTo.preview}` : null;
+  useEffect(() => {
+    if (replyKey) boxRef.current?.focus();
+  }, [replyKey]);
 
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -199,6 +209,10 @@ export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
   const voiceActive = recorder.state.status !== 'idle' || voice !== null;
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Escape' && replyTo) {
+      onCancelReply?.();
+      return;
+    }
     // isComposing: the user is still typing with an input method, for example Japanese.
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -225,6 +239,24 @@ export function Composer({ onSend, onTyping, uploadFile }: ComposerProps) {
             <PendingFileView key={item.key} item={item} onRemove={() => remove(item)} />
           ))}
         </ul>
+      )}
+      {replyTo && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg border-l-4 border-indigo-500 bg-slate-100 px-3 py-1.5 text-xs dark:bg-slate-800">
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium text-indigo-600 dark:text-indigo-400">
+              Replying to {replyTo.senderName}
+            </span>
+            <span className="block truncate text-slate-500">{replyTo.preview}</span>
+          </span>
+          <button
+            type="button"
+            onClick={onCancelReply}
+            aria-label="Cancel reply"
+            className="shrink-0 rounded px-1.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+          >
+            ✕
+          </button>
+        </div>
       )}
       {recorderError && (
         <p role="alert" className="mb-2 text-xs text-rose-700 dark:text-rose-300">

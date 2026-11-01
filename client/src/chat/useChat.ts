@@ -5,6 +5,7 @@ import type {
   Message,
   MessageChangeResult,
   ReadEvent,
+  ReplyPreview,
   SendMessagePayload,
   UserSummary,
 } from '@letschat/shared';
@@ -106,7 +107,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
   }, [selectedId, loadNewest]);
 
   const emitSend = useCallback(
-    (payload: SendMessagePayload, attachments: Attachment[]) => {
+    (payload: SendMessagePayload, attachments: Attachment[], replyTo?: ReplyPreview) => {
       dispatch({
         type: 'messageSending',
         conversationId: payload.conversationId,
@@ -114,6 +115,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
         senderId: myUserId,
         text: payload.text,
         attachments,
+        replyTo,
       });
       socket.timeout(SEND_TIMEOUT_MS).emit('message:send', payload, (err, result) => {
         if (!err && result?.ok) dispatch({ type: 'messageReceived', message: result.message });
@@ -128,9 +130,12 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     [socket, myUserId],
   );
 
-  /** Sends text, uploaded attachments, or both, to the open conversation. */
+  /**
+   * Sends text, uploaded attachments, or both, to the open conversation.
+   * @param replyTo The message that this message answers.
+   */
   const send = useCallback(
-    (text: string, attachments: Attachment[] = []) => {
+    (text: string, attachments: Attachment[] = [], replyTo?: ReplyPreview) => {
       const conversationId = selectedRef.current;
       if (!conversationId) return;
       emitSend(
@@ -139,8 +144,10 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
           text,
           clientId: crypto.randomUUID(),
           ...(attachments.length > 0 && { attachmentIds: attachments.map((a) => a.id) }),
+          ...(replyTo && { replyToId: replyTo.id }),
         },
         attachments,
+        replyTo,
       );
     },
     [emitSend],
@@ -152,15 +159,17 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
         (m) => m.status === 'failed' && m.clientId === clientId,
       );
       if (!failed) return;
-      const { attachments } = failed;
+      const { attachments, replyTo } = failed;
       emitSend(
         {
           conversationId,
           text: failed.text,
           clientId,
           ...(attachments.length > 0 && { attachmentIds: attachments.map((a) => a.id) }),
+          ...(replyTo && { replyToId: replyTo.id }),
         },
         attachments,
+        replyTo ?? undefined,
       );
     },
     [emitSend],

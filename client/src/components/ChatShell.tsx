@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ConversationSummary, Presence, PublicUser } from '@letschat/shared';
+import {
+  messagePreview,
+  type ConversationSummary,
+  type Presence,
+  type PublicUser,
+  type ReplyPreview,
+} from '@letschat/shared';
 import {
   avatarColor,
   conversationTitle,
@@ -81,6 +87,10 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
   );
   const presence = usePresence(socket, contactIds);
   const [editingProfile, setEditingProfile] = useState(false);
+  /** The message that the next message answers. It belongs to one conversation. */
+  const [reply, setReply] = useState<{ conversationId: string; replyTo: ReplyPreview } | null>(
+    null,
+  );
 
   const totalUnread = state.conversations.reduce((sum, c) => sum + c.unreadCount, 0);
   useEffect(() => {
@@ -92,13 +102,12 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
   const notFound = selectedId !== null && state.conversationsLoaded && !selected;
   const open = selectedId !== null;
   const infoOpen = selected?.type === 'group' && infoFor === selected.id;
-  const senderNames = useMemo(
-    () =>
-      selected?.type === 'group'
-        ? Object.fromEntries(selected.members.map((m) => [m.id, m.displayName]))
-        : undefined,
+  const memberNames = useMemo(
+    () => (selected ? Object.fromEntries(selected.members.map((m) => [m.id, m.displayName])) : {}),
     [selected],
   );
+  const senderNames = selected?.type === 'group' ? memberNames : undefined;
+  const replyTo = reply && reply.conversationId === selected?.id ? reply.replyTo : null;
 
   return (
     <div className="flex h-full">
@@ -214,15 +223,40 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               myUserId={user.id}
               readUpTo={othersReadUpTo(selected, user.id)}
               senderNames={senderNames}
+              memberNames={memberNames}
               onLoadOlder={loadOlder}
               onRetry={(clientId) => retry(selected.id, clientId)}
               onRead={(messageId) => markRead(selected.id, messageId)}
+              onReply={(message) =>
+                setReply({
+                  conversationId: selected.id,
+                  replyTo: {
+                    id: message.id,
+                    senderId: message.senderId,
+                    preview: messagePreview(message),
+                    deleted: false,
+                  },
+                })
+              }
               onEdit={editMessage}
               onDelete={deleteMessage}
             />
             <Composer
               key={`composer:${selected.id}`}
-              onSend={send}
+              onSend={(text, attachments) => {
+                send(text, attachments, replyTo ?? undefined);
+                setReply(null);
+              }}
+              replyTo={
+                replyTo && {
+                  senderName:
+                    replyTo.senderId === user.id
+                      ? 'yourself'
+                      : (memberNames[replyTo.senderId] ?? 'Former member'),
+                  preview: replyTo.preview,
+                }
+              }
+              onCancelReply={() => setReply(null)}
               onTyping={(text) => notifyTyping(selected.id, text)}
               uploadFile={(file, onProgress, signal, details) =>
                 uploadFile(selected.id, file, onProgress, signal, details)

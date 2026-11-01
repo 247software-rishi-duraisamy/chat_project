@@ -15,11 +15,15 @@ interface MessageThreadProps {
   readUpTo: string | null;
   /** For a group: user id → display name, to name the sender of each group of messages. */
   senderNames?: Record<string, string>;
+  /** User id → display name of all members, to name the sender in the quote of a reply. */
+  memberNames?: Record<string, string>;
   onLoadOlder(): Promise<void>;
   onRetry(clientId: string): void;
   /** Called with the newest stored message while the reader can see it. */
   onRead(messageId: string): void;
-  /** Without onEdit and onDelete, your messages have no options. They give null, or an error. */
+  /** Without it, messages have no Reply action. */
+  onReply?(message: ChatMessage): void;
+  /** Without onEdit and onDelete, your messages have no Edit and Delete. They give null, or an error. */
   onEdit?(messageId: string, text: string): Promise<string | null>;
   onDelete?(messageId: string): Promise<string | null>;
 }
@@ -36,9 +40,11 @@ export function MessageThread({
   myUserId,
   readUpTo,
   senderNames,
+  memberNames,
   onLoadOlder,
   onRetry,
   onRead,
+  onReply,
   onEdit,
   onDelete,
 }: MessageThreadProps) {
@@ -53,6 +59,27 @@ export function MessageThread({
   const [atBottom, setAtBottom] = useState(true);
   const [seenNewestId, setSeenNewestId] = useState<string | null>(null);
   const pageVisible = usePageVisible();
+  /** The message that a click on a quote showed. It has a short highlight. */
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const timer = setTimeout(() => setHighlightId(null), 1500);
+    return () => clearTimeout(timer);
+  }, [highlightId]);
+
+  /** Scrolls to the original of a reply. An original in an older page that is not loaded stays hidden. */
+  function showMessage(messageId: string) {
+    const element = document.getElementById(`message-${messageId}`);
+    if (!element) return;
+    element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setHighlightId(messageId);
+  }
+
+  const nameOf = (userId: string) =>
+    userId === myUserId
+      ? 'You'
+      : (memberNames?.[userId] ?? senderNames?.[userId] ?? 'Former member');
 
   const messages = useMemo(() => thread?.messages ?? [], [thread?.messages]);
   const timeline = useMemo(() => buildTimeline(messages), [messages]);
@@ -187,6 +214,10 @@ export function MessageThread({
                     : null
                 }
                 onRetry={onRetry}
+                highlighted={item.message.id === highlightId}
+                quoteName={item.message.replyTo ? nameOf(item.message.replyTo.senderId) : null}
+                onQuoteClick={showMessage}
+                onReply={onReply}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
@@ -217,6 +248,11 @@ interface MessageBubbleProps {
   /** The name above the bubble, for the first message of a group from another member. */
   senderName: string | null;
   onRetry(clientId: string): void;
+  highlighted: boolean;
+  /** The sender name in the quote of a reply. Null for a message that is not a reply. */
+  quoteName: string | null;
+  onQuoteClick(messageId: string): void;
+  onReply?(message: ChatMessage): void;
   onEdit?(messageId: string, text: string): Promise<string | null>;
   onDelete?(messageId: string): Promise<string | null>;
 }
@@ -229,6 +265,10 @@ function MessageBubble({
   read,
   senderName,
   onRetry,
+  highlighted,
+  quoteName,
+  onQuoteClick,
+  onReply,
   onEdit,
   onDelete,
 }: MessageBubbleProps) {
@@ -236,6 +276,7 @@ function MessageBubble({
   const failed = message.status === 'failed';
   const deleted = message.deletedAt !== null;
   const canChange = mine && message.status === 'sent' && !deleted && onEdit && onDelete;
+  const canReply = message.status === 'sent' && !deleted && onReply;
   const colors = failed
     ? 'bg-rose-600 text-white'
     : mine
@@ -248,13 +289,17 @@ function MessageBubble({
 
   return (
     <li
-      className={`group flex items-start gap-1 ${mine ? 'justify-end' : 'justify-start'} ${firstInGroup ? 'mt-3' : 'mt-0.5'}`}
+      id={`message-${message.id}`}
+      className={`group flex items-start gap-1 rounded-lg transition-colors duration-700 ${mine ? 'justify-end' : 'justify-start'} ${firstInGroup ? 'mt-3' : 'mt-0.5'} ${
+        highlighted ? 'bg-indigo-100 dark:bg-indigo-950' : ''
+      }`}
     >
-      {canChange && !editing && (
+      {(canChange || canReply) && !editing && (
         <MessageMenu
           mine={mine}
-          onEdit={() => setEditing(true)}
-          onDelete={() => onDelete(message.id)}
+          onReply={canReply ? () => onReply(message) : undefined}
+          onEdit={canChange ? () => setEditing(true) : undefined}
+          onDelete={canChange ? () => onDelete(message.id) : undefined}
         />
       )}
       <div className={`flex max-w-[75%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
@@ -262,6 +307,23 @@ function MessageBubble({
           <span className="mb-0.5 ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">
             {senderName}
           </span>
+        )}
+        {message.replyTo && quoteName && !deleted && (
+          <button
+            type="button"
+            onClick={() => onQuoteClick(message.replyTo!.id)}
+            aria-label={`Reply to ${quoteName}: ${message.replyTo.preview}`}
+            className="mb-0.5 max-w-full rounded-xl border-l-4 border-indigo-400 bg-slate-100 px-3 py-1 text-left text-xs hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
+          >
+            <span className="block font-medium text-indigo-600 dark:text-indigo-400">
+              {quoteName}
+            </span>
+            <span
+              className={`block truncate text-slate-500 ${message.replyTo.deleted ? 'italic' : ''}`}
+            >
+              {message.replyTo.preview}
+            </span>
+          </button>
         )}
         {deleted && (
           <div

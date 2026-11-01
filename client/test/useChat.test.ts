@@ -70,6 +70,7 @@ function stored(payload: SendMessagePayload): Message {
     type: 'text',
     text: payload.text,
     replyToId: null,
+    replyTo: null,
     clientId: payload.clientId,
     editedAt: null,
     deletedAt: null,
@@ -354,5 +355,17 @@ describe('useChat', () => {
 
       expect(result.current.state.threads.c1?.messages[0]?.deletedAt).not.toBeNull();
     });
+  });
+
+  it('sends a reply with the id of the original, and shows the quote at once', async () => {
+    const { result, rerender, sent } = await setup();
+    rerender({ selectedId: 'c1' });
+    await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
+    const replyTo = { id: 'm-0', senderId: 'bob', preview: 'question?', deleted: false };
+
+    act(() => result.current.send('answer', [], replyTo));
+
+    expect(sent[0]?.payload).toMatchObject({ text: 'answer', replyToId: 'm-0' });
+    expect(result.current.state.threads.c1?.messages[0]?.replyTo).toEqual(replyTo);
   });
 });

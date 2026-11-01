@@ -2,17 +2,20 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { MESSAGE_MAX_LENGTH } from '@letschat/shared';
 
 /**
- * The ⋯ button of an own message, with Edit and Delete. Delete asks for a confirmation,
- * because the message disappears for all members.
+ * The ⋯ button of a message, with the actions that the message allows: Reply, and Edit and
+ * Delete for an own message. Delete asks for a confirmation, because the message disappears
+ * for all members.
  */
 export function MessageMenu({
   mine,
+  onReply,
   onEdit,
   onDelete,
 }: {
   mine: boolean;
-  onEdit(): void;
-  onDelete(): Promise<string | null>;
+  onReply?(): void;
+  onEdit?(): void;
+  onDelete?(): Promise<string | null>;
 }) {
   const [open, setOpen] = useState<'closed' | 'menu' | 'confirm'>('closed');
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +32,7 @@ export function MessageMenu({
   }, [open]);
 
   async function confirmDelete() {
+    if (!onDelete) return;
     const failure = await onDelete();
     setError(failure);
     if (!failure) setOpen('closed');
@@ -60,25 +64,42 @@ export function MessageMenu({
       </button>
       {open === 'menu' && (
         <div role="menu" className={`${panel} w-32`}>
-          <button
-            type="button"
-            role="menuitem"
-            className={item}
-            onClick={() => {
-              setOpen('closed');
-              onEdit();
-            }}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={`${item} text-rose-600 dark:text-rose-400`}
-            onClick={() => setOpen('confirm')}
-          >
-            Delete
-          </button>
+          {onReply && (
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen('closed');
+                onReply();
+              }}
+            >
+              Reply
+            </button>
+          )}
+          {onEdit && (
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen('closed');
+                onEdit();
+              }}
+            >
+              Edit
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              role="menuitem"
+              className={`${item} text-rose-600 dark:text-rose-400`}
+              onClick={() => setOpen('confirm')}
+            >
+              Delete
+            </button>
+          )}
         </div>
       )}
       {open === 'confirm' && (

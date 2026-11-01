@@ -6,6 +6,7 @@ import {
   type Message,
   type MessagePage,
   type ReadEvent,
+  type ReplyPreview,
   type UserSummary,
 } from '@letschat/shared';
 
@@ -44,6 +45,8 @@ export type ChatAction =
       senderId: string;
       text: string;
       attachments?: Attachment[];
+      /** The message that this message answers. */
+      replyTo?: ReplyPreview;
       createdAt?: string;
     }
   | { type: 'messageFailed'; conversationId: string; clientId: string }
@@ -214,7 +217,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           senderId,
           type: 'text',
           text,
-          replyToId: null,
+          replyToId: action.replyTo?.id ?? null,
+          replyTo: action.replyTo ?? null,
           clientId,
           editedAt: null,
           deletedAt: null,
@@ -255,9 +259,19 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (state.threads[message.conversationId]) {
         next = updateThread(state, message.conversationId, (thread) => ({
           ...thread,
-          messages: thread.messages.map((m) =>
-            m.status === 'sent' && m.id === message.id ? asSent(message) : m,
-          ),
+          messages: thread.messages.map((m) => {
+            if (m.status === 'sent' && m.id === message.id) return asSent(message);
+            // A reply shows the original as it is now.
+            if (m.replyTo?.id === message.id) {
+              const replyTo = {
+                ...m.replyTo,
+                preview: messagePreview(message),
+                deleted: message.deletedAt !== null,
+              };
+              return { ...m, replyTo };
+            }
+            return m;
+          }),
         }));
       }
       // Only the last message shows in the list. A change does not make a message new or unread.

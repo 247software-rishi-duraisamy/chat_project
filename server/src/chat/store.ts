@@ -3,6 +3,7 @@ import {
   messagePreview,
   type ConversationSummary,
   type Message,
+  type ReplyPreview,
   type MessagePage,
   type UserSummary,
 } from '@letschat/shared';
@@ -17,7 +18,7 @@ import {
 
 export class InvalidReplyError extends Error {
   constructor() {
-    super('The reply must be to a message in the same conversation');
+    super('The reply must be to a message in the same conversation that is not deleted');
   }
 }
 
@@ -50,7 +51,7 @@ const isObjectId = (id: string) => mongoose.isObjectIdOrHexString(id);
 const isDuplicateKey = (err: unknown) => (err as { code?: number }).code === DUPLICATE_KEY;
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function toMessage(doc: MessageDoc): Message {
+function toMessage(doc: MessageDoc, replyTo: ReplyPreview | null = null): Message {
   return {
     id: doc._id.toString(),
     conversationId: doc.conversationId.toString(),
@@ -58,6 +59,7 @@ function toMessage(doc: MessageDoc): Message {
     type: doc.type,
     text: doc.text,
     replyToId: doc.replyToId?.toString() ?? null,
+    replyTo,
     clientId: doc.clientId ?? null,
     editedAt: doc.editedAt?.toISOString() ?? null,
     deletedAt: doc.deletedAt?.toISOString() ?? null,
@@ -107,6 +109,37 @@ async function unreadCounts(
   ]);
   return new Map(rows.map((r) => [r._id.toString(), r.count]));
 }
+
+/**
+ * Converts messages for the clients, with one query for the originals of all replies.
+ * The preview shows the original as it is now: an edit or a delete changes it.
+ */
+async function toMessages(docs: MessageDoc[]): Promise<Message[]> {
+  const ids = [...new Set(docs.flatMap((d) => (d.replyToId ? [d.replyToId.toString()] : [])))];
+  const originals =
+    ids.length > 0
+      ? await MessageModel.find(
+          { _id: { $in: ids } },
+          { senderId: 1, text: 1, attachments: 1, deletedAt: 1 },
+        ).lean<MessageDoc[]>()
+      : [];
+  const previews = new Map(
+    originals.map((o): [string, ReplyPreview] => [
+      o._id.toString(),
+      {
+        id: o._id.toString(),
+        senderId: o.senderId.toString(),
+        preview: messagePreview(o),
+        deleted: Boolean(o.deletedAt),
+      },
+    ]),
+  );
+  return docs.map((d) =>
+    toMessage(d, (d.replyToId && previews.get(d.replyToId.toString())) || null),
+  );
+}
+
+const toFullMessage = async (doc: MessageDoc) => (await toMessages([doc]))[0]!;
 
 /** Converts conversations to summaries for the viewer, with one user query for all members. */
 async function toSummaries(
@@ -314,11 +347,17 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
           : Promise.resolve(null);
 
       const repeat = await findRepeat();
-      if (repeat) return toMessage(repeat);
+      if (repeat) return toFullMessage(repeat);
 
       if (replyToId !== undefined) {
         const valid =
-          isObjectId(replyToId) && (await MessageModel.exists({ _id: replyToId, conversationId }));
+          isObjectId(replyToId) &&
+          (await MessageModel.exists({
+            _id: replyToId,
+            conversationId,
+            type: 'text',
+            deletedAt: null,
+          }));
         if (!valid) throw new InvalidReplyError();
       }
 
@@ -356,7 +395,7 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
         // The same clientId arrived twice at the same time.
         const existing = isDuplicateKey(err) ? await findRepeat() : null;
         if (!existing) throw err;
-        return toMessage(existing);
+        return toFullMessage(existing);
       }
 
       await Promise.all([
@@ -366,7 +405,7 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
           $max: { 'members.$.lastReadId': message._id },
         }),
       ]);
-      return toMessage(message);
+      return toFullMessage(message);
     },
 
     /**
@@ -381,8 +420,8 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
       if (!trimmed && doc.attachments.length === 0) {
         throw new MessageChangeError('INVALID', 'A message needs text or an attachment');
       }
-      if (trimmed === doc.text) return toMessage(doc);
-      return toMessage(await update({ $set: { text: trimmed, editedAt: new Date() } }));
+      if (trimmed === doc.text) return toFullMessage(doc);
+      return toFullMessage(await update({ $set: { text: trimmed, editedAt: new Date() } }));
     },
 
     /**
@@ -401,7 +440,7 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
           console.warn(`[chat] could not delete the files of message ${messageId}:`, err);
         }
       }
-      return toMessage(deleted);
+      return toFullMessage(deleted);
     },
 
     /**
@@ -442,7 +481,7 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
         .limit(page.limit + 1)
         .lean<MessageDoc[]>();
       const hasMore = docs.length > page.limit;
-      const messages = docs.slice(0, page.limit).reverse().map(toMessage);
+      const messages = await toMessages(docs.slice(0, page.limit).reverse());
       return { messages, nextCursor: hasMore ? messages[0]!.id : null };
     },
 

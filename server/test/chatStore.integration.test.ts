@@ -144,6 +144,7 @@ describe('chat store', () => {
         type: 'text',
         text,
         replyToId: null,
+        replyTo: null,
         clientId: null,
         editedAt: null,
         deletedAt: null,

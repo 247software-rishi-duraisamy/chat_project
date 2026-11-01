@@ -17,6 +17,7 @@ function msg(senderId: string, createdAt: string, extra: Partial<ChatMessage> = 
     type: 'text',
     text: `text ${seq}`,
     replyToId: null,
+    replyTo: null,
     clientId: null,
     editedAt: null,
     deletedAt: null,

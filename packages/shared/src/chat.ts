@@ -39,6 +39,15 @@ export interface ConversationSummary {
   unreadCount: number;
 }
 
+/** A short copy of the message that a reply answers, so that the reply can show it. */
+export interface ReplyPreview {
+  id: string;
+  senderId: string;
+  /** The same text as in the conversation list. "Message deleted" for a deleted message. */
+  preview: string;
+  deleted: boolean;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -46,6 +55,8 @@ export interface Message {
   type: MessageType;
   text: string;
   replyToId: string | null;
+  /** Null for a message that is not a reply. */
+  replyTo: ReplyPreview | null;
   /** The id that the sender's client gave the message, so that a resend does not make a duplicate. */
   clientId: string | null;
   editedAt: string | null;

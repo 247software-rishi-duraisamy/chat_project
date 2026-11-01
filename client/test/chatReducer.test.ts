@@ -33,6 +33,7 @@ function message(text: string, extra: Partial<Message> = {}): Message {
     type: 'text',
     text,
     replyToId: null,
+    replyTo: null,
     clientId: null,
     editedAt: null,
     deletedAt: null,
@@ -417,6 +418,52 @@ describe('chatReducer', () => {
         }),
       });
       expect(state.conversations.find((c) => c.id === C1)?.lastMessage?.preview).toBe('📷 Photo');
+    });
+  });
+
+  describe('replies', () => {
+    it('keeps the reply preview of a message that is still sending', () => {
+      const original = message('question?');
+      let state = withThread([original]);
+      const replyTo = { id: original.id, senderId: 'bob', preview: 'question?', deleted: false };
+
+      state = chatReducer(state, {
+        type: 'messageSending',
+        conversationId: C1,
+        clientId: 'l1',
+        senderId: ME,
+        text: 'answer',
+        replyTo,
+      });
+
+      expect(state.threads[C1]?.messages[1]).toMatchObject({ replyToId: original.id, replyTo });
+    });
+
+    it('updates the quote in replies when the original is edited or deleted', () => {
+      const original = message('helo');
+      const reply = message('hi', {
+        senderId: ME,
+        replyToId: original.id,
+        replyTo: { id: original.id, senderId: 'bob', preview: 'helo', deleted: false },
+      });
+      let state = withThread([original, reply]);
+
+      state = chatReducer(state, {
+        type: 'messageUpdated',
+        message: { ...original, text: 'hello', editedAt: '2026-01-03T00:00:00.000Z' },
+      });
+      expect(state.threads[C1]?.messages[1]?.replyTo).toMatchObject({ preview: 'hello' });
+
+      state = chatReducer(state, {
+        type: 'messageUpdated',
+        message: { ...original, text: '', deletedAt: '2026-01-04T00:00:00.000Z' },
+      });
+      expect(state.threads[C1]?.messages[1]?.replyTo).toEqual({
+        id: original.id,
+        senderId: 'bob',
+        preview: 'Message deleted',
+        deleted: true,
+      });
     });
   });
 });
