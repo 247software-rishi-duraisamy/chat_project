@@ -133,6 +133,13 @@ All these endpoints need a login.
 - A reaction is one of 👍 ❤️ 😂 😮 😢 🙏. Any member can react to a text message that is not deleted. A reaction does not change the preview or the unread count.
 - A reply shows the original message as it is now: an edit or a delete of the original changes the quote.
 
+## Notifications
+
+- The sidebar asks once to turn on browser notifications. "Not now" hides the question until the page reloads.
+- A new message from another member shows a notification when the page is hidden or has no focus, or when another conversation is open. A click opens the conversation.
+- The 🔔 button in the conversation header mutes a conversation. The browser stores the muted conversations, so a mute is for this device only.
+- Notifications work only while a LetsChat tab is open. Notifications for a closed browser need Web Push with a service worker, which LetsChat does not have yet.
+
 ## Read receipts, typing and presence
 
 - Each member has a read position (`lastReadId`). It only moves forward. Sending a message moves the sender's position to that message.

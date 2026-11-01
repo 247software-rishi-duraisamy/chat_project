@@ -15,6 +15,7 @@ import {
   typingLabel,
 } from '@/chat/format';
 import { useChat } from '@/chat/useChat';
+import { useMutedConversations, useNotifications } from '@/chat/useNotifications';
 import { usePresence } from '@/chat/usePresence';
 import { useTyping } from '@/chat/useTyping';
 import { Composer } from '@/components/Composer';
@@ -22,6 +23,7 @@ import { ConversationList } from '@/components/ConversationList';
 import { GroupInfo } from '@/components/GroupInfo';
 import { MessageSearch } from '@/components/MessageSearch';
 import { MessageThread } from '@/components/MessageThread';
+import { MuteButton, NotificationPrompt } from '@/components/Notifications';
 import { NewChat } from '@/components/NewChat';
 import { NewGroup } from '@/components/NewGroup';
 import { ProfileForm } from '@/components/ProfileForm';
@@ -97,6 +99,16 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
   /** A search result to show in its conversation. */
   const [jump, setJump] = useState<{ conversationId: string; messageId: string } | null>(null);
 
+  const { muted, toggleMute } = useMutedConversations(user.id);
+  const { permission, requestPermission } = useNotifications(socket, {
+    myUserId: user.id,
+    conversations: state.conversations,
+    selectedId,
+    muted,
+    onOpen: navigate,
+  });
+  const [promptDismissed, setPromptDismissed] = useState(false);
+
   const totalUnread = state.conversations.reduce((sum, c) => sum + c.unreadCount, 0);
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread}) ${APP_TITLE}` : APP_TITLE;
@@ -126,6 +138,13 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
           <span className="text-lg font-semibold tracking-tight">LetsChat</span>
           <StatusBadge status={status} />
         </header>
+        {!promptDismissed && (
+          <NotificationPrompt
+            permission={permission}
+            onEnable={() => void requestPermission()}
+            onDismiss={() => setPromptDismissed(true)}
+          />
+        )}
         {creatingGroup ? (
           <NewGroup
             onCreate={async (name, memberIds) => {
@@ -158,6 +177,7 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
             onSelect={navigate}
             typing={typing}
             presence={presence}
+            muted={muted}
           />
         </MessageSearch>
         {editingProfile ? (
@@ -215,18 +235,24 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
                   text={headerStatus(selected, user.id, typing[selected.id] ?? [], presence)}
                 />
               </div>
+              <span className="ml-auto">
+                <MuteButton
+                  muted={muted.includes(selected.id)}
+                  onToggle={() => toggleMute(selected.id)}
+                />
+              </span>
               {selected.type === 'group' && (
                 <button
                   type="button"
                   onClick={() => setInfoFor(infoOpen ? null : selected.id)}
                   aria-label="Group info"
                   aria-expanded={infoOpen}
-                  className="ml-auto rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   ⓘ
                 </button>
               )}
-              <span className={`md:hidden ${selected.type === 'group' ? '' : 'ml-auto'}`}>
+              <span className="md:hidden">
                 <StatusBadge status={status} />
               </span>
             </header>

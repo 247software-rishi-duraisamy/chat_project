@@ -19,6 +19,8 @@ interface ConversationListProps {
   /** conversation id → the ids of the users who type. */
   typing: Record<string, string[]>;
   presence: Record<string, Presence>;
+  /** Conversations without notifications. */
+  muted?: string[];
 }
 
 /** The badge shows at most this number. */
@@ -34,6 +36,7 @@ export function ConversationList({
   onSelect,
   typing,
   presence,
+  muted = [],
 }: ConversationListProps) {
   if (error && !loaded) {
     return (
@@ -102,6 +105,11 @@ export function ConversationList({
                 <span className="flex items-baseline justify-between gap-2">
                   <span className={`truncate text-sm ${unread ? 'font-semibold' : 'font-medium'}`}>
                     {title}
+                    {muted.includes(c.id) && (
+                      <span role="img" aria-label="muted" className="ml-1 text-xs opacity-60">
+                        🔕
+                      </span>
+                    )}
                   </span>
                   {last && (
                     <span className="shrink-0 text-xs text-slate-400">

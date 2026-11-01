@@ -56,6 +56,13 @@ describe('ConversationList', () => {
     expect(within(row('User b')).getByLabelText('250 unread messages')).toHaveTextContent('99+');
   });
 
+  it('marks a muted conversation', () => {
+    renderList([conversation('a'), conversation('b')], { muted: ['b'] });
+
+    expect(within(row('User a')).queryByLabelText('muted')).toBeNull();
+    expect(within(row('User b')).getByLabelText('muted')).toBeInTheDocument();
+  });
+
   it('shows no unread count for the open conversation', () => {
     renderList([conversation('a', { unreadCount: 3 })], { selectedId: 'a' });
     expect(screen.queryByLabelText(/unread/)).toBeNull();
