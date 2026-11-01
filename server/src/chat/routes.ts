@@ -2,11 +2,14 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   MESSAGE_PAGE_SIZE,
+  MESSAGE_SEARCH_MIN_LENGTH,
+  MESSAGE_SEARCH_PAGE_SIZE,
   USER_SEARCH_MIN_LENGTH,
   type ApiError,
   type ConversationListResponse,
   type ConversationResponse,
   type MessagePage,
+  type MessageSearchResponse,
   type UserSearchResponse,
 } from '@letschat/shared';
 import { requireAuth } from '../auth/middleware.js';
@@ -42,6 +45,16 @@ const messagePageSchema = z.object({
   before: objectId.optional(),
 });
 
+const messageSearchSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .min(MESSAGE_SEARCH_MIN_LENGTH, `Enter at least ${MESSAGE_SEARCH_MIN_LENGTH} characters`)
+    .max(100),
+  limit: z.coerce.number().int().min(1).max(50).default(MESSAGE_SEARCH_PAGE_SIZE),
+  before: objectId.optional(),
+});
+
 const NOT_FOUND: ApiError = { error: 'Conversation not found' };
 
 function badRequest(res: Response, error: z.ZodError): void {
@@ -59,6 +72,23 @@ export function createUserRouter({ chat, tokens }: ChatDeps): Router {
     if (!parsed.success) return badRequest(res, parsed.error);
 
     const body: UserSearchResponse = { users: await chat.searchUsers(parsed.data.q, userId(res)) };
+    res.json(body);
+  });
+
+  return router;
+}
+
+/** Search in the messages of all conversations of the user. */
+export function createMessageRouter({ chat, tokens }: ChatDeps): Router {
+  const router = Router();
+  router.use(requireAuth(tokens));
+
+  router.get('/search', async (req: Request, res: Response) => {
+    const parsed = messageSearchSchema.safeParse(req.query);
+    if (!parsed.success) return badRequest(res, parsed.error);
+
+    const { q, ...page } = parsed.data;
+    const body: MessageSearchResponse = await chat.searchMessages(userId(res), q, page);
     res.json(body);
   });
 

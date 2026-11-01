@@ -8,6 +8,7 @@ import {
   type Message,
   type ReplyPreview,
   type MessagePage,
+  type MessageSearchResponse,
   type UserSummary,
 } from '@letschat/shared';
 import { UserModel } from '../auth/mongoStore.js';
@@ -545,6 +546,41 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
       const hasMore = docs.length > page.limit;
       const messages = await toMessages(docs.slice(0, page.limit).reverse());
       return { messages, nextCursor: hasMore ? messages[0]!.id : null };
+    },
+
+    /**
+     * Finds text messages and attachment names that contain the query, in all conversations of the
+     * user. The query is plain text, with any letter case. Deleted and system messages are left out.
+     * @param page.before The nextCursor of the previous page.
+     * @returns The newest matches first.
+     */
+    async searchMessages(
+      userId: string,
+      query: string,
+      page: { limit: number; before?: string },
+    ): Promise<MessageSearchResponse> {
+      const text = query.trim();
+      if (!isObjectId(userId) || !text) return { messages: [], nextCursor: null };
+      const conversationIds = await ConversationModel.distinct('_id', { 'members.userId': userId });
+      if (conversationIds.length === 0) return { messages: [], nextCursor: null };
+
+      const pattern = { $regex: escapeRegex(text), $options: 'i' };
+      const filter: mongoose.QueryFilter<unknown> = {
+        conversationId: { $in: conversationIds },
+        type: 'text',
+        deletedAt: null,
+        $or: [{ text: pattern }, { 'attachments.fileName': pattern }],
+      };
+      if (page.before) filter._id = { $lt: page.before };
+
+      // One more than the limit shows if more results exist.
+      const docs = await MessageModel.find(filter)
+        .sort({ _id: -1 })
+        .limit(page.limit + 1)
+        .lean<MessageDoc[]>();
+      const hasMore = docs.length > page.limit;
+      const messages = await toMessages(docs.slice(0, page.limit));
+      return { messages, nextCursor: hasMore ? messages.at(-1)!.id : null };
     },
 
     /**

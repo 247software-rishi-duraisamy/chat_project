@@ -29,6 +29,10 @@ interface MessageThreadProps {
   onDelete?(messageId: string): Promise<string | null>;
   /** Without it, messages have no reactions to add. on: false removes your reaction. */
   onReact?(messageId: string, emoji: ReactionEmoji, on: boolean): void;
+  /** A message to scroll to, for example a search result. Older pages load until it is there. */
+  jumpToId?: string | null;
+  /** Called when the jump is done, or when the message is not in the conversation. */
+  onJumped?(): void;
 }
 
 /**
@@ -51,6 +55,8 @@ export function MessageThread({
   onEdit,
   onDelete,
   onReact,
+  jumpToId,
+  onJumped,
 }: MessageThreadProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -123,16 +129,19 @@ export function MessageThread({
     }
   }, [newest?.id, newest?.senderId, myUserId, thread?.loaded]);
 
-  async function loadOlder() {
+  /** @returns False when the load failed. */
+  async function loadOlder(): Promise<boolean> {
     const box = scrollRef.current;
-    if (!box || loadingOlderRef.current) return;
+    if (!box || loadingOlderRef.current) return true;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     restoreFromBottomRef.current = box.scrollHeight - box.scrollTop;
     try {
       await onLoadOlder();
+      return true;
     } catch {
       restoreFromBottomRef.current = null;
+      return false;
     } finally {
       loadingOlderRef.current = false;
       setLoadingOlder(false);
@@ -142,6 +151,29 @@ export function MessageThread({
   useEffect(() => {
     if (atBottom && pageVisible && newestStoredId) onRead(newestStoredId);
   }, [atBottom, pageVisible, newestStoredId, onRead]);
+
+  /** The last jump that is done, so that each jump runs once. */
+  const jumpedRef = useRef<string | null>(null);
+  // Runs after each render: each loaded page can bring the message of the jump.
+  useEffect(() => {
+    if (!jumpToId || !thread?.loaded || jumpedRef.current === jumpToId) return;
+    const finish = () => {
+      jumpedRef.current = jumpToId;
+      onJumped?.();
+    };
+    if (loadingOlderRef.current) return;
+    void (async () => {
+      if (document.getElementById(`message-${jumpToId}`)) {
+        showMessage(jumpToId);
+        finish();
+      } else if (!hasOlder) {
+        finish();
+      } else if (!(await loadOlder())) {
+        // A failed load stops the jump, so that a server error does not start a loop.
+        finish();
+      }
+    })();
+  });
 
   // Load older messages when the top of the list becomes visible.
   useEffect(() => {

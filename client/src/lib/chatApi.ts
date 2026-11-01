@@ -3,6 +3,7 @@ import type {
   ConversationListResponse,
   ConversationResponse,
   MessagePage,
+  MessageSearchResponse,
   SetRoleRequest,
   UserSearchResponse,
 } from '@letschat/shared';
@@ -21,6 +22,11 @@ export const chatApi = {
     const query = page.before ? `?${new URLSearchParams({ before: page.before })}` : '';
     return authedRequest<MessagePage>(`/api/conversations/${conversationId}/messages${query}`);
   },
+  /** @param before The nextCursor of the previous page of results. */
+  searchMessages: (q: string, before: string | undefined) =>
+    authedRequest<MessageSearchResponse>(
+      `/api/messages/search?${new URLSearchParams(before ? { q, before } : { q })}`,
+    ),
   getConversation: (conversationId: string) =>
     authedRequest<ConversationResponse>(`/api/conversations/${conversationId}`),
   createGroup: (body: CreateGroupRequest) =>

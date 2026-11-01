@@ -63,9 +63,11 @@ All these endpoints need a login.
 | `GET /api/conversations`                                  | Your conversations, newest activity first                       |
 | `GET /api/conversations/:id`                              | One conversation                                                |
 | `GET /api/conversations/:id/messages?limit=&before=`      | A page of messages, oldest first, and `nextCursor`              |
+| `GET /api/messages/search?q=&limit=&before=`              | Your messages that contain `q`, newest first, and `nextCursor`  |
 
 - A user sees only the conversations that they are a member of. Other conversations get 404.
-- Search results do not contain emails.
+- User search results do not contain emails.
+- Message search looks in the text and the file names of all your conversations. It ignores letter case, and it skips deleted and system messages. A click on a result opens the conversation and loads older messages until the result shows.
 - A message with a `clientId` that the sender used before in that conversation is not stored again.
 
 ## Attachments

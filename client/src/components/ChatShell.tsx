@@ -20,6 +20,7 @@ import { useTyping } from '@/chat/useTyping';
 import { Composer } from '@/components/Composer';
 import { ConversationList } from '@/components/ConversationList';
 import { GroupInfo } from '@/components/GroupInfo';
+import { MessageSearch } from '@/components/MessageSearch';
 import { MessageThread } from '@/components/MessageThread';
 import { NewChat } from '@/components/NewChat';
 import { NewGroup } from '@/components/NewGroup';
@@ -93,6 +94,9 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
     null,
   );
 
+  /** A search result to show in its conversation. */
+  const [jump, setJump] = useState<{ conversationId: string; messageId: string } | null>(null);
+
   const totalUnread = state.conversations.reduce((sum, c) => sum + c.unreadCount, 0);
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread}) ${APP_TITLE}` : APP_TITLE;
@@ -136,17 +140,26 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
             onNewGroup={() => setCreatingGroup(true)}
           />
         )}
-        <ConversationList
+        <MessageSearch
           conversations={state.conversations}
-          loaded={state.conversationsLoaded}
-          error={state.conversationsError}
-          onRetry={() => void reloadConversations()}
-          selectedId={selectedId}
           myUserId={user.id}
-          onSelect={navigate}
-          typing={typing}
-          presence={presence}
-        />
+          onOpen={(message) => {
+            setJump({ conversationId: message.conversationId, messageId: message.id });
+            navigate(message.conversationId);
+          }}
+        >
+          <ConversationList
+            conversations={state.conversations}
+            loaded={state.conversationsLoaded}
+            error={state.conversationsError}
+            onRetry={() => void reloadConversations()}
+            selectedId={selectedId}
+            myUserId={user.id}
+            onSelect={navigate}
+            typing={typing}
+            presence={presence}
+          />
+        </MessageSearch>
         {editingProfile ? (
           <ProfileForm
             displayName={user.displayName}
@@ -242,6 +255,8 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               onEdit={editMessage}
               onDelete={deleteMessage}
               onReact={reactToMessage}
+              jumpToId={jump?.conversationId === selected.id ? jump.messageId : null}
+              onJumped={() => setJump(null)}
             />
             <Composer
               key={`composer:${selected.id}`}

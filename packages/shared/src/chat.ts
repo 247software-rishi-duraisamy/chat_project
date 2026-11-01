@@ -108,10 +108,20 @@ export interface MessagePage {
   nextCursor: string | null;
 }
 
+/** The answer of GET /api/messages/search. */
+export interface MessageSearchResponse {
+  /** Newest first. */
+  messages: Message[];
+  /** Send this as `before` to get older results. Null when there are no more results. */
+  nextCursor: string | null;
+}
+
 export const MESSAGE_MAX_LENGTH = 4000;
 export const MESSAGE_PREVIEW_LENGTH = 100;
 export const MESSAGE_PAGE_SIZE = 50;
 export const USER_SEARCH_MIN_LENGTH = 2;
+export const MESSAGE_SEARCH_MIN_LENGTH = 2;
+export const MESSAGE_SEARCH_PAGE_SIZE = 20;
 
 /** The preview of a deleted message. */
 export const DELETED_MESSAGE_PREVIEW = 'Message deleted';

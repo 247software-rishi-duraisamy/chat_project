@@ -5,7 +5,7 @@ import type { ApiError, HealthResponse } from '@letschat/shared';
 import { createAuthRouter, type AuthDeps } from './auth/routes.js';
 import { createGroupService } from './chat/groups.js';
 import { silentNotifier, type ChatNotifier } from './chat/notifier.js';
-import { createConversationRouter, createUserRouter } from './chat/routes.js';
+import { createConversationRouter, createMessageRouter, createUserRouter } from './chat/routes.js';
 import type { ChatStore } from './chat/store.js';
 import { createAttachmentRouter, createUploadRouter } from './media/routes.js';
 import type { MediaService } from './media/service.js';
@@ -41,6 +41,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/auth', createAuthRouter(deps.auth));
   const chatDeps = { chat: deps.chat, tokens: deps.auth.tokens };
   app.use('/api/users', createUserRouter(chatDeps));
+  app.use('/api/messages', createMessageRouter(chatDeps));
   app.use(
     '/api/conversations',
     createConversationRouter({

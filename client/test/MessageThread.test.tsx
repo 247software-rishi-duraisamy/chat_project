@@ -415,4 +415,75 @@ describe('MessageThread', () => {
       expect(screen.queryByRole('button', { name: 'Message options' })).toBeNull();
     });
   });
+
+  describe('jump to a message', () => {
+    it('loads older pages until the message is there, then shows it', async () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const onJumped = vi.fn();
+      const older = msg('m1', 'bob', { text: 'the old one' });
+      let current: Thread = { messages: [msg('m5', 'bob')], nextCursor: 'm5', loaded: true };
+      const props = {
+        myUserId: 'me',
+        readUpTo: null,
+        onRetry: vi.fn(),
+        onRead: vi.fn(),
+        jumpToId: 'm1',
+        onJumped,
+      };
+      const onLoadOlder = vi.fn(async () => {
+        // The first call comes from an effect of the first render, before render() returns.
+        await Promise.resolve();
+        current = { messages: [older, ...current.messages], nextCursor: null, loaded: true };
+        view.rerender(<MessageThread {...props} thread={current} onLoadOlder={onLoadOlder} />);
+      });
+      const view = render(<MessageThread {...props} thread={current} onLoadOlder={onLoadOlder} />);
+
+      await act(async () => {});
+
+      expect(onLoadOlder).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+      expect(onJumped).toHaveBeenCalled();
+    });
+
+    it('stops when an older page does not load', async () => {
+      const onJumped = vi.fn();
+      const onLoadOlder = vi.fn().mockRejectedValue(new Error('offline'));
+      render(
+        <MessageThread
+          thread={{ messages: [msg('m5', 'bob')], nextCursor: 'm5', loaded: true }}
+          myUserId="me"
+          readUpTo={null}
+          onLoadOlder={onLoadOlder}
+          onRetry={vi.fn()}
+          onRead={vi.fn()}
+          jumpToId="m1"
+          onJumped={onJumped}
+        />,
+      );
+      await act(async () => {});
+      expect(onLoadOlder).toHaveBeenCalledTimes(1);
+      expect(onJumped).toHaveBeenCalled();
+    });
+
+    it('stops when the message is not in the conversation', async () => {
+      const onJumped = vi.fn();
+      const onLoadOlder = vi.fn();
+      render(
+        <MessageThread
+          thread={thread([msg('m5', 'bob')])}
+          myUserId="me"
+          readUpTo={null}
+          onLoadOlder={onLoadOlder}
+          onRetry={vi.fn()}
+          onRead={vi.fn()}
+          jumpToId="gone"
+          onJumped={onJumped}
+        />,
+      );
+      await act(async () => {});
+      expect(onLoadOlder).not.toHaveBeenCalled();
+      expect(onJumped).toHaveBeenCalled();
+    });
+  });
 });
