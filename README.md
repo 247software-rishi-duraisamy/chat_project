@@ -111,6 +111,10 @@ All these endpoints need a login.
 | ---------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
 | `message:send`         | client to server | `{ conversationId, text, clientId, replyToId? }`, reply `{ ok, message }` or `{ ok: false, error }` |
 | `message:new`          | server to client | The stored message, to all tabs of all members, the sender's tabs too                               |
+| `message:edit`         | client to server | `{ messageId, text }` for an own message, reply as for `message:send`                               |
+| `message:delete`       | client to server | `{ messageId }` for an own message: text, files and reactions are removed for all members           |
+| `message:react`        | client to server | `{ messageId, emoji, on }`: add (`on: true`) or remove your reaction, reply as for `message:send`   |
+| `message:updated`      | server to client | The changed message after an edit, a delete or a reaction, to all members                           |
 | `conversation:read`    | client to server | `{ conversationId, messageId }`: the user read up to this message                                   |
 | `conversation:read`    | server to client | `{ conversationId, userId, lastReadId }`, to all members and the reader's other tabs                |
 | `typing`               | client to server | `{ conversationId, typing }`                                                                        |
@@ -124,6 +128,8 @@ All these endpoints need a login.
 - The server stores the message before it sends `message:new`.
 - When the client sends the same `clientId` again, the server does not store a second message. It sends the stored message again, and the clients ignore a message id that they already have.
 - After a reconnect, the client loads the conversation list and the open conversation again.
+- A reaction is one of 👍 ❤️ 😂 😮 😢 🙏. Any member can react to a text message that is not deleted. A reaction does not change the preview or the unread count.
+- A reply shows the original message as it is now: an edit or a delete of the original changes the quote.
 
 ## Read receipts, typing and presence
 

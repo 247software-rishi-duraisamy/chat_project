@@ -39,6 +39,7 @@ function message(text: string, extra: Partial<Message> = {}): Message {
     deletedAt: null,
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)).toISOString(),
     attachments: [],
+    reactions: [],
     ...extra,
   };
 }

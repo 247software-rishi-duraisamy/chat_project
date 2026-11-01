@@ -68,6 +68,7 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
     retry,
     editMessage,
     deleteMessage,
+    reactToMessage,
     loadOlder,
     markRead,
     openDirect,
@@ -240,6 +241,7 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
               }
               onEdit={editMessage}
               onDelete={deleteMessage}
+              onReact={reactToMessage}
             />
             <Composer
               key={`composer:${selected.id}`}

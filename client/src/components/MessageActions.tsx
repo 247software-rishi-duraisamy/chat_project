@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { MESSAGE_MAX_LENGTH } from '@letschat/shared';
+import { MESSAGE_MAX_LENGTH, REACTION_EMOJIS, type ReactionEmoji } from '@letschat/shared';
 
 /**
- * The ⋯ button of a message, with the actions that the message allows: Reply, and Edit and
+ * The ⋯ button of a message, with the actions that the message allows: reactions, Reply, and Edit and
  * Delete for an own message. Delete asks for a confirmation, because the message disappears
  * for all members.
  */
 export function MessageMenu({
   mine,
+  onReact,
   onReply,
   onEdit,
   onDelete,
 }: {
   mine: boolean;
+  onReact?(emoji: ReactionEmoji): void;
   onReply?(): void;
   onEdit?(): void;
   onDelete?(): Promise<string | null>;
@@ -63,7 +65,26 @@ export function MessageMenu({
         ⋯
       </button>
       {open === 'menu' && (
-        <div role="menu" className={`${panel} w-32`}>
+        <div role="menu" className={`${panel} min-w-32`}>
+          {onReact && (
+            <div className="flex gap-0.5 border-b border-slate-100 pb-1 dark:border-slate-700">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  role="menuitem"
+                  aria-label={`React with ${emoji}`}
+                  className="rounded-lg p-1 text-lg leading-none hover:bg-slate-100 dark:hover:bg-slate-700"
+                  onClick={() => {
+                    setOpen('closed');
+                    onReact(emoji);
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
           {onReply && (
             <button
               type="button"

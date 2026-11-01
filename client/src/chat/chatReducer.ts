@@ -224,6 +224,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           deletedAt: null,
           createdAt: action.createdAt ?? new Date().toISOString(),
           attachments: action.attachments ?? [],
+          reactions: [],
           status: 'sending',
         };
         return { ...thread, messages: [...thread.messages, local] };

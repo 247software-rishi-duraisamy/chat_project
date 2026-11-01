@@ -1,7 +1,10 @@
 import mongoose from 'mongoose';
 import {
   messagePreview,
+  REACTION_EMOJIS,
   type ConversationSummary,
+  type Reaction,
+  type ReactionEmoji,
   type Message,
   type ReplyPreview,
   type MessagePage,
@@ -51,6 +54,17 @@ const isObjectId = (id: string) => mongoose.isObjectIdOrHexString(id);
 const isDuplicateKey = (err: unknown) => (err as { code?: number }).code === DUPLICATE_KEY;
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Groups the stored reactions by emoji, in the order of the first reaction with each emoji. */
+function toReactions(stored: MessageDoc['reactions'] | undefined): Reaction[] {
+  const groups = new Map<string, string[]>();
+  for (const r of stored ?? []) {
+    const userIds = groups.get(r.emoji) ?? [];
+    userIds.push(r.userId.toString());
+    groups.set(r.emoji, userIds);
+  }
+  return [...groups].map(([emoji, userIds]) => ({ emoji: emoji as ReactionEmoji, userIds }));
+}
+
 function toMessage(doc: MessageDoc, replyTo: ReplyPreview | null = null): Message {
   return {
     id: doc._id.toString(),
@@ -73,6 +87,7 @@ function toMessage(doc: MessageDoc, replyTo: ReplyPreview | null = null): Messag
       height: a.height ?? null,
       durationMs: a.durationMs ?? null,
     })),
+    reactions: toReactions(doc.reactions),
   };
 }
 
@@ -431,7 +446,9 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
      */
     async deleteMessage(messageId: string, userId: string): Promise<Message> {
       const { doc, update } = await changeableMessage(messageId, userId);
-      const deleted = await update({ $set: { text: '', attachments: [], deletedAt: new Date() } });
+      const deleted = await update({
+        $set: { text: '', attachments: [], reactions: [], deletedAt: new Date() },
+      });
       if (doc.attachments.length > 0 && media) {
         try {
           await media.discard(messageId);
@@ -441,6 +458,51 @@ export function createChatStore(deps: { media?: MediaService } = {}) {
         }
       }
       return toFullMessage(deleted);
+    },
+
+    /**
+     * Adds or removes the reaction of a member. A repeated add or remove changes nothing.
+     * Any member can react to a text message that is not deleted.
+     * @param on True adds the reaction, false removes it.
+     * @returns The message for all members.
+     * @throws MessageChangeError INVALID for an emoji that is not in REACTION_EMOJIS, NOT_FOUND
+     * for a message that the user cannot see or that is deleted.
+     */
+    async reactToMessage(
+      messageId: string,
+      userId: string,
+      emoji: ReactionEmoji,
+      on: boolean,
+    ): Promise<Message> {
+      if (!REACTION_EMOJIS.includes(emoji)) {
+        throw new MessageChangeError('INVALID', 'Invalid reaction');
+      }
+      const notFound = new MessageChangeError('NOT_FOUND', 'Message not found');
+      if (!isObjectId(messageId) || !isObjectId(userId)) throw notFound;
+      const filter = { _id: messageId, type: 'text' as const, deletedAt: null };
+      const doc = await MessageModel.findOne(filter, { conversationId: 1 }).lean<MessageDoc>();
+      if (!doc) throw notFound;
+      if (!(await ConversationModel.exists(memberFilter(doc.conversationId.toString(), userId)))) {
+        throw notFound;
+      }
+
+      const reaction = { userId: new mongoose.Types.ObjectId(userId), emoji };
+      // The filter on $push makes a parallel repeat add nothing.
+      const updated = on
+        ? await MessageModel.findOneAndUpdate(
+            { ...filter, reactions: { $not: { $elemMatch: reaction } } },
+            { $push: { reactions: reaction } },
+            { returnDocument: 'after' },
+          ).lean<MessageDoc>()
+        : await MessageModel.findOneAndUpdate(
+            filter,
+            { $pull: { reactions: reaction } },
+            { returnDocument: 'after' },
+          ).lean<MessageDoc>();
+      // No match: the reaction exists already, or the message was deleted in parallel.
+      const current = updated ?? (await MessageModel.findOne(filter).lean<MessageDoc>());
+      if (!current) throw notFound;
+      return toFullMessage(current);
     },
 
     /**

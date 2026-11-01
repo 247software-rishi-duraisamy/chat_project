@@ -7,6 +7,7 @@ import {
   MESSAGE_MAX_ATTACHMENTS,
   MESSAGE_MAX_LENGTH,
   PRESENCE_QUERY_MAX,
+  REACTION_EMOJIS,
   SOCKET_UNAUTHORIZED,
   type ClientToServerEvents,
   type Message,
@@ -51,6 +52,11 @@ const sendMessageSchema = z
 
 const editSchema = z.object({ messageId: objectId, text: z.string().max(MESSAGE_MAX_LENGTH) });
 const deleteSchema = z.object({ messageId: objectId });
+const reactSchema = z.object({
+  messageId: objectId,
+  emoji: z.enum(REACTION_EMOJIS),
+  on: z.boolean(),
+});
 
 const readSchema = z.object({ conversationId: objectId, messageId: objectId });
 const typingSchema = z.object({ conversationId: objectId, typing: z.boolean() });
@@ -160,7 +166,7 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
       }
     });
 
-    /** Runs an edit or a delete, and sends the changed message to all members. */
+    /** Runs an edit, a delete or a reaction, and sends the changed message to all members. */
     async function changeMessage(
       action: string,
       change: () => Promise<Message>,
@@ -192,6 +198,14 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
       if (!parsed.success) return reply({ ok: false, error: 'Invalid message' });
       const { messageId } = parsed.data;
       await changeMessage('delete', () => chat.deleteMessage(messageId, userId), reply);
+    });
+
+    socket.on('message:react', async (payload, ack) => {
+      const reply = (result: MessageChangeResult) => typeof ack === 'function' && ack(result);
+      const parsed = reactSchema.safeParse(payload);
+      if (!parsed.success) return reply({ ok: false, error: 'Invalid reaction' });
+      const { messageId, emoji, on } = parsed.data;
+      await changeMessage('react', () => chat.reactToMessage(messageId, userId, emoji, on), reply);
     });
 
     socket.on('conversation:read', async (payload) => {

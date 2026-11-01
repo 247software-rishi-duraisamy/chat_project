@@ -57,6 +57,15 @@ const messageAttachmentSchema = new Schema(
   { _id: false },
 );
 
+/** One reaction of one member. A message has each pair of user and emoji at most once. */
+const reactionSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    emoji: { type: String, required: true },
+  },
+  { _id: false },
+);
+
 const messageSchema = new Schema(
   {
     conversationId: { type: Schema.Types.ObjectId, ref: 'Conversation', required: true },
@@ -65,6 +74,7 @@ const messageSchema = new Schema(
     // Empty for a message with attachments only. Mongoose treats '' as missing for "required".
     text: { type: String, default: '' },
     attachments: { type: [messageAttachmentSchema], default: [] },
+    reactions: { type: [reactionSchema], default: [] },
     replyToId: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
     clientId: { type: String, default: null },
     editedAt: { type: Date, default: null },

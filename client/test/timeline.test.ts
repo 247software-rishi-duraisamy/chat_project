@@ -23,6 +23,7 @@ function msg(senderId: string, createdAt: string, extra: Partial<ChatMessage> = 
     deletedAt: null,
     createdAt,
     attachments: [],
+    reactions: [],
     status: 'sent',
     ...extra,
   };

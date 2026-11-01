@@ -76,6 +76,7 @@ function stored(payload: SendMessagePayload): Message {
     deletedAt: null,
     createdAt: '2026-01-02T00:00:00.000Z',
     attachments: [],
+    reactions: [],
   };
 }
 
@@ -340,6 +341,24 @@ describe('useChat', () => {
 
       await expect(refused).resolves.toBe('Message not found');
       await expect(timedOut).resolves.toBe('The server did not answer. Try again.');
+    });
+
+    it('sends a reaction and applies the answer', async () => {
+      const { result, sent, message } = await withMessage();
+
+      let outcome: Promise<string | null> = Promise.resolve('not called');
+      act(() => {
+        outcome = result.current.reactToMessage(message.id, '👍', true);
+      });
+      expect(sent[1]).toMatchObject({
+        event: 'message:react',
+        payload: { messageId: message.id, emoji: '👍', on: true },
+      });
+      const reactions = [{ emoji: '👍' as const, userIds: ['me'] }];
+      act(() => sent[1]!.ack(null, { ok: true, message: { ...message, reactions } }));
+
+      await expect(outcome).resolves.toBeNull();
+      expect(result.current.state.threads.c1?.messages[0]?.reactions).toEqual(reactions);
     });
 
     it('applies a change from the server', async () => {

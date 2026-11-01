@@ -17,6 +17,7 @@ function msg(id: string, senderId: string, extra: Partial<ChatMessage> = {}): Ch
     deletedAt: null,
     createdAt: '2026-10-28T12:00:00.000Z',
     attachments: [],
+    reactions: [],
     status: 'sent',
     ...extra,
   };
@@ -340,6 +341,78 @@ describe('MessageThread', () => {
         }),
       ]);
       expect(screen.getByRole('button', { name: 'Reply to You: my plan' })).toBeInTheDocument();
+    });
+  });
+
+  describe('reactions', () => {
+    function renderWithReact(messages: ChatMessage[]) {
+      const onReact = vi.fn<(id: string, emoji: string, on: boolean) => void>();
+      render(
+        <MessageThread
+          thread={thread(messages)}
+          myUserId="me"
+          readUpTo={null}
+          memberNames={{ me: 'Me', bob: 'Bob Smith' }}
+          onLoadOlder={vi.fn()}
+          onRetry={vi.fn()}
+          onRead={vi.fn()}
+          onReact={onReact}
+        />,
+      );
+      return onReact;
+    }
+
+    it('shows each emoji with its count and the names, and marks your own reaction', () => {
+      renderWithReact([
+        msg('m1', 'bob', {
+          reactions: [
+            { emoji: '👍', userIds: ['bob', 'me'] },
+            { emoji: '😂', userIds: ['bob'] },
+          ],
+        }),
+      ]);
+
+      const thumbs = screen.getByRole('button', { name: '👍 2: Bob Smith, You' });
+      expect(thumbs).toHaveAttribute('aria-pressed', 'true');
+      const laugh = screen.getByRole('button', { name: '😂 1: Bob Smith' });
+      expect(laugh).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('removes your reaction or adds one with a click on a chip', () => {
+      const onReact = renderWithReact([
+        msg('m1', 'bob', {
+          reactions: [
+            { emoji: '👍', userIds: ['me'] },
+            { emoji: '😂', userIds: ['bob'] },
+          ],
+        }),
+      ]);
+
+      fireEvent.click(screen.getByRole('button', { name: /^👍/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^😂/ }));
+
+      expect(onReact.mock.calls).toEqual([
+        ['m1', '👍', false],
+        ['m1', '😂', true],
+      ]);
+    });
+
+    it('adds a reaction from the message menu', () => {
+      const onReact = renderWithReact([msg('m1', 'bob', { reactions: [] })]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Message options' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'React with ❤️' }));
+
+      expect(onReact).toHaveBeenCalledWith('m1', '❤️', true);
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('offers no reactions for deleted and unsent messages', () => {
+      renderWithReact([
+        msg('m1', 'bob', { deletedAt: '2026-10-28T12:01:00.000Z', text: '' }),
+        msg('local:x', 'me', { status: 'sending', clientId: 'x' }),
+      ]);
+      expect(screen.queryByRole('button', { name: 'Message options' })).toBeNull();
     });
   });
 });

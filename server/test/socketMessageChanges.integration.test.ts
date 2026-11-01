@@ -64,4 +64,23 @@ describe('socket: message edit and delete', () => {
       { ok: false, error: 'Invalid message' },
     ]);
   });
+
+  it('sends a reaction to all members and refuses an invalid emoji', async () => {
+    const { alice, bob, message } = await setup();
+    const aliceInbox = collect(await connected(alice.id), 'message:updated');
+    const bobTab = await connected(bob.id);
+
+    const added = await bobTab
+      .timeout(2000)
+      .emitWithAck('message:react', { messageId: message.id, emoji: '👍', on: true });
+    const invalid = await bobTab
+      .timeout(2000)
+      .emitWithAck('message:react', { messageId: message.id, emoji: 'x' as '👍', on: true });
+
+    const reactions = [{ emoji: '👍', userIds: [bob.id] }];
+    expect(added).toMatchObject({ ok: true, message: { id: message.id, reactions } });
+    expect(invalid).toEqual({ ok: false, error: 'Invalid reaction' });
+    await waitForLength(aliceInbox, 1);
+    expect(aliceInbox[0]?.reactions).toEqual(reactions);
+  });
 });

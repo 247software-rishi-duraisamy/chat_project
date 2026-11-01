@@ -1,4 +1,4 @@
-import type { Message, Presence, UserSummary } from './chat.js';
+import type { Message, Presence, ReactionEmoji, UserSummary } from './chat.js';
 
 export interface SendMessagePayload {
   conversationId: string;
@@ -44,6 +44,13 @@ export interface DeleteMessagePayload {
   messageId: string;
 }
 
+/** Adds (on: true) or removes (on: false) your reaction with the emoji. A repeat changes nothing. */
+export interface ReactPayload {
+  messageId: string;
+  emoji: ReactionEmoji;
+  on: boolean;
+}
+
 /** The changed message, or the reason why the change was refused. */
 export type MessageChangeResult = SendMessageResult;
 
@@ -52,7 +59,7 @@ export interface ServerToClientEvents {
   'server:welcome': (payload: { socketId: string; userId: string; serverTime: string }) => void;
   /** A new message in a conversation of the user. The sender's other tabs get it too. */
   'message:new': (message: Message) => void;
-  /** A message was edited or deleted. Replace the message with the same id. */
+  /** A message was edited, deleted, or got a reaction. Replace the message with the same id. */
   'message:updated': (message: Message) => void;
   /** A member read messages. The members and the reader's other tabs get it. */
   'conversation:read': (event: ReadEvent) => void;
@@ -77,6 +84,7 @@ export interface ClientToServerEvents {
     payload: DeleteMessagePayload,
     ack: (result: MessageChangeResult) => void,
   ) => void;
+  'message:react': (payload: ReactPayload, ack: (result: MessageChangeResult) => void) => void;
   'conversation:read': (payload: ReadPayload) => void;
   typing: (payload: TypingPayload) => void;
   /** The presence of users who share a conversation with you. Other users are left out. */

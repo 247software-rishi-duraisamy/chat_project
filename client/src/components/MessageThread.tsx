@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Reaction, ReactionEmoji } from '@letschat/shared';
 import type { ChatMessage, Thread } from '@/chat/chatReducer';
 import { shortTime } from '@/chat/format';
 import { splitLinks } from '@/chat/linkify';
@@ -26,6 +27,8 @@ interface MessageThreadProps {
   /** Without onEdit and onDelete, your messages have no Edit and Delete. They give null, or an error. */
   onEdit?(messageId: string, text: string): Promise<string | null>;
   onDelete?(messageId: string): Promise<string | null>;
+  /** Without it, messages have no reactions to add. on: false removes your reaction. */
+  onReact?(messageId: string, emoji: ReactionEmoji, on: boolean): void;
 }
 
 /**
@@ -47,6 +50,7 @@ export function MessageThread({
   onReply,
   onEdit,
   onDelete,
+  onReact,
 }: MessageThreadProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -220,6 +224,9 @@ export function MessageThread({
                 onReply={onReply}
                 onEdit={onEdit}
                 onDelete={onDelete}
+                onReact={onReact}
+                myUserId={myUserId}
+                nameOf={nameOf}
               />
             ),
           )}
@@ -255,6 +262,10 @@ interface MessageBubbleProps {
   onReply?(message: ChatMessage): void;
   onEdit?(messageId: string, text: string): Promise<string | null>;
   onDelete?(messageId: string): Promise<string | null>;
+  onReact?(messageId: string, emoji: ReactionEmoji, on: boolean): void;
+  myUserId: string;
+  /** The display name of a member, "You" for you. */
+  nameOf(userId: string): string;
 }
 
 function MessageBubble({
@@ -271,12 +282,16 @@ function MessageBubble({
   onReply,
   onEdit,
   onDelete,
+  onReact,
+  myUserId,
+  nameOf,
 }: MessageBubbleProps) {
   const [editing, setEditing] = useState(false);
   const failed = message.status === 'failed';
   const deleted = message.deletedAt !== null;
   const canChange = mine && message.status === 'sent' && !deleted && onEdit && onDelete;
   const canReply = message.status === 'sent' && !deleted && onReply;
+  const canReact = message.status === 'sent' && !deleted && onReact;
   const colors = failed
     ? 'bg-rose-600 text-white'
     : mine
@@ -294,9 +309,10 @@ function MessageBubble({
         highlighted ? 'bg-indigo-100 dark:bg-indigo-950' : ''
       }`}
     >
-      {(canChange || canReply) && !editing && (
+      {(canChange || canReply || canReact) && !editing && (
         <MessageMenu
           mine={mine}
+          onReact={canReact ? (emoji) => onReact(message.id, emoji, true) : undefined}
           onReply={canReply ? () => onReply(message) : undefined}
           onEdit={canChange ? () => setEditing(true) : undefined}
           onDelete={canChange ? () => onDelete(message.id) : undefined}
@@ -373,6 +389,14 @@ function MessageBubble({
             </div>
           )
         )}
+        {message.reactions.length > 0 && !deleted && (
+          <Reactions
+            reactions={message.reactions}
+            myUserId={myUserId}
+            nameOf={nameOf}
+            onToggle={canReact ? (emoji, on) => onReact(message.id, emoji, on) : undefined}
+          />
+        )}
         {(lastInGroup || message.status !== 'sent' || (message.editedAt && !deleted)) && (
           <div className="mt-0.5 text-[11px] text-slate-400">
             {message.editedAt && !deleted && <span className="mr-1">edited</span>}
@@ -400,5 +424,50 @@ function MessageBubble({
         )}
       </div>
     </li>
+  );
+}
+
+/**
+ * The reactions under a message: each emoji with its count. A click adds your reaction, or
+ * removes it when you reacted with that emoji already.
+ * @param onToggle Without it, the chips only show the reactions.
+ */
+function Reactions({
+  reactions,
+  myUserId,
+  nameOf,
+  onToggle,
+}: {
+  reactions: Reaction[];
+  myUserId: string;
+  nameOf(userId: string): string;
+  onToggle?(emoji: ReactionEmoji, on: boolean): void;
+}) {
+  return (
+    <div className="mt-0.5 flex flex-wrap gap-1">
+      {reactions.map(({ emoji, userIds }) => {
+        const reacted = userIds.includes(myUserId);
+        const names = userIds.map(nameOf).join(', ');
+        return (
+          <button
+            key={emoji}
+            type="button"
+            aria-pressed={reacted}
+            aria-label={`${emoji} ${userIds.length}: ${names}`}
+            title={names}
+            disabled={!onToggle}
+            onClick={() => onToggle?.(emoji, !reacted)}
+            className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
+              reacted
+                ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950 dark:text-indigo-300'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+            } ${onToggle ? 'hover:border-indigo-400' : ''}`}
+          >
+            <span className="text-sm leading-none">{emoji}</span>
+            {userIds.length}
+          </button>
+        );
+      })}
+    </div>
   );
 }

@@ -48,6 +48,16 @@ export interface ReplyPreview {
   deleted: boolean;
 }
 
+/** The emojis that a member can add to a message. */
+export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+
+/** One emoji on a message, and the members who added it, in the order that they added it. */
+export interface Reaction {
+  emoji: ReactionEmoji;
+  userIds: string[];
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -63,6 +73,8 @@ export interface Message {
   deletedAt: string | null;
   createdAt: string;
   attachments: Attachment[];
+  /** In the order of the first reaction with each emoji. Empty for a deleted message. */
+  reactions: Reaction[];
 }
 
 /** Whether a user is connected now, and when the user was last connected. */

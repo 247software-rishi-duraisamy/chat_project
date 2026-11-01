@@ -4,6 +4,7 @@ import type {
   ConversationSummary,
   Message,
   MessageChangeResult,
+  ReactionEmoji,
   ReadEvent,
   ReplyPreview,
   SendMessagePayload,
@@ -176,7 +177,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
   );
 
   /**
-   * Gives a promise and the acknowledgement for an edit or a delete. A changed message replaces
+   * Gives a promise and the acknowledgement for an edit, a delete or a reaction. A changed message replaces
    * the old one at once; the other members get it from the server.
    */
   const changeAck = useCallback(() => {
@@ -206,6 +207,19 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     (messageId: string) => {
       const { done, ack } = changeAck();
       socket.timeout(SEND_TIMEOUT_MS).emit('message:delete', { messageId }, ack);
+      return done;
+    },
+    [socket, changeAck],
+  );
+
+  /**
+   * Adds (on: true) or removes your reaction. The other members get it from the server.
+   * @returns Null, or the reason why the reaction did not change.
+   */
+  const reactToMessage = useCallback(
+    (messageId: string, emoji: ReactionEmoji, on: boolean) => {
+      const { done, ack } = changeAck();
+      socket.timeout(SEND_TIMEOUT_MS).emit('message:react', { messageId, emoji, on }, ack);
       return done;
     },
     [socket, changeAck],
@@ -265,6 +279,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
     retry,
     editMessage,
     deleteMessage,
+    reactToMessage,
     loadOlder,
     markRead,
     openDirect,
