@@ -61,6 +61,7 @@ export function useChat(socket: ChatSocket, myUserId: string, selectedId: string
   useEffect(() => {
     // On each connect, also after a reconnect, load again what the socket possibly missed.
     const onConnect = () => {
+      dispatch({ type: 'threadsReset', keepId: selectedRef.current });
       void loadConversations();
       if (selectedRef.current) void loadNewest(selectedRef.current);
     };

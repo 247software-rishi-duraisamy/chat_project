@@ -58,7 +58,12 @@ export type ChatAction =
   | ({ type: 'conversationRead' } & ReadEvent)
   | { type: 'userUpdated'; user: UserSummary }
   /** You are not a member any more. */
-  | { type: 'conversationRemoved'; conversationId: string };
+  | { type: 'conversationRemoved'; conversationId: string }
+  /**
+   * After a reconnect: forget the messages of all conversations except keepId, because the socket
+   * possibly missed messages. They load again when the conversation opens.
+   */
+  | { type: 'threadsReset'; keepId: string | null };
 
 export function createChatState(myUserId: string): ChatState {
   return {
@@ -190,12 +195,38 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
 
     case 'historyLoaded':
-      return updateThread(state, action.conversationId, (thread) => ({
-        messages: normalize([...action.page.messages.map(asSent), ...thread.messages]),
-        // The newest page must not replace the cursor of older pages that are already loaded.
-        nextCursor: action.older || !thread.loaded ? action.page.nextCursor : thread.nextCursor,
-        loaded: true,
-      }));
+      return updateThread(state, action.conversationId, (thread) => {
+        const page = action.page.messages.map(asSent);
+        const newestStored = thread.messages.filter((m) => m.status === 'sent').at(-1);
+        // After a long disconnect, the newest page can end after the loaded messages. Messages
+        // between them are missing, so the page replaces the stored messages.
+        const gap =
+          !action.older &&
+          action.page.nextCursor !== null &&
+          newestStored !== undefined &&
+          page[0] !== undefined &&
+          page[0].id > newestStored.id;
+        if (gap) {
+          const unsent = thread.messages.filter((m) => m.status !== 'sent');
+          return {
+            messages: [...page, ...unsent],
+            nextCursor: action.page.nextCursor,
+            loaded: true,
+          };
+        }
+        return {
+          // The page comes last, so that the server copy replaces an old copy, for example after an edit.
+          messages: normalize([...thread.messages, ...page]),
+          // The newest page must not replace the cursor of older pages that are already loaded.
+          nextCursor: action.older || !thread.loaded ? action.page.nextCursor : thread.nextCursor,
+          loaded: true,
+        };
+      });
+
+    case 'threadsReset': {
+      const kept = action.keepId ? state.threads[action.keepId] : undefined;
+      return { ...state, threads: kept && action.keepId ? { [action.keepId]: kept } : {} };
+    }
 
     case 'messageSending': {
       const { conversationId, clientId, senderId, text } = action;

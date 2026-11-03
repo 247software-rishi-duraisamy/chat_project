@@ -77,6 +77,67 @@ describe('chatReducer', () => {
     expect(state.conversationsLoaded).toBe(true);
   });
 
+  describe('after a reconnect', () => {
+    it('replaces the thread when the newest page does not reach the loaded messages', () => {
+      const old = message('old');
+      let state = withThread([old]);
+      state = chatReducer(state, {
+        type: 'messageSending',
+        conversationId: C1,
+        clientId: 'x',
+        senderId: ME,
+        text: 'unsent',
+      });
+      const missed = message('missed');
+      const newest = message('newest');
+
+      state = chatReducer(state, {
+        type: 'historyLoaded',
+        conversationId: C1,
+        page: { messages: [newest], nextCursor: newest.id },
+        older: false,
+      });
+
+      // "missed" is between the pages, so the old message must go. The unsent message stays.
+      expect(texts(state)).toEqual(['newest:sent', 'unsent:sending']);
+      expect(state.threads[C1]?.nextCursor).toBe(newest.id);
+      expect(missed.id < newest.id).toBe(true);
+    });
+
+    it('keeps the loaded messages when the newest page reaches them, with the server copy', () => {
+      const first = message('first');
+      const second = message('second');
+      let state = withThread([first, second], 'older-cursor');
+
+      state = chatReducer(state, {
+        type: 'historyLoaded',
+        conversationId: C1,
+        page: {
+          messages: [{ ...second, text: 'edited' }, message('third')],
+          nextCursor: second.id,
+        },
+        older: false,
+      });
+
+      expect(texts(state)).toEqual(['first:sent', 'edited:sent', 'third:sent']);
+      expect(state.threads[C1]?.nextCursor).toBe('older-cursor');
+    });
+
+    it('forgets the threads of the other conversations', () => {
+      let state = withThread([message('one')]);
+      state = chatReducer(state, {
+        type: 'historyLoaded',
+        conversationId: C2,
+        page: { messages: [message('two', { conversationId: C2 })], nextCursor: null },
+        older: false,
+      });
+
+      state = chatReducer(state, { type: 'threadsReset', keepId: C1 });
+
+      expect(Object.keys(state.threads)).toEqual([C1]);
+    });
+  });
+
   it('adds older pages before the loaded messages', () => {
     const [m1, m2, m3] = [message('one'), message('two'), message('three')];
     let state = withThread([m2!, m3!], 'cursor');

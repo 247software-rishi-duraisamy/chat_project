@@ -195,6 +195,22 @@ describe('useChat', () => {
     expect(chatApi.listConversations).toHaveBeenCalledTimes(2);
   });
 
+  it('loads a conversation that was open before a reconnect again when it opens', async () => {
+    const { result, rerender, serverEmit } = await setup();
+    rerender({ selectedId: 'c1' });
+    await waitFor(() => expect(result.current.state.threads.c1?.loaded).toBe(true));
+    rerender({ selectedId: 'c2' });
+    await waitFor(() => expect(chatApi.listMessages).toHaveBeenCalledTimes(2));
+
+    act(() => void serverEmit('connect'));
+    await waitFor(() => expect(chatApi.listMessages).toHaveBeenCalledTimes(3));
+    expect(result.current.state.threads.c1).toBeUndefined();
+
+    rerender({ selectedId: 'c1' });
+    await waitFor(() => expect(chatApi.listMessages).toHaveBeenCalledTimes(4));
+    expect(chatApi.listMessages).toHaveBeenLastCalledWith('c1', {});
+  });
+
   it('opens a direct conversation, adds it to the list and returns its id', async () => {
     const { result } = await setup();
     const other = { ...conversation, id: 'c2', lastActivityAt: '2026-06-01T00:00:00.000Z' };
