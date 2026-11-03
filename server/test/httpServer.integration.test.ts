@@ -9,7 +9,7 @@ import { createPresenceService, type PresenceService } from '../src/presence/ser
 import { createPresenceTracker } from '../src/presence/tracker.js';
 import { createMemoryStore } from './support/memoryStore.js';
 import { useTestRedis } from './support/redis.js';
-import { testSecrets } from './support/testApp.js';
+import { testIce, testSecrets } from './support/testApp.js';
 
 describe('HTTP server with the API and Socket.IO on one port', () => {
   const redis = useTestRedis('http_server');
@@ -31,6 +31,7 @@ describe('HTTP server with the API and Socket.IO on one port', () => {
       auth: { store: createMemoryStore(), tokens, bcryptRounds: 4, secureCookies: false },
       chat,
       presence,
+      ice: testIce,
     });
     await new Promise<void>((resolve) => servers.httpServer.listen(0, resolve));
     url = `http://localhost:${(servers.httpServer.address() as AddressInfo).port}`;

@@ -32,6 +32,8 @@ export const RATE_LIMITS = {
   messageSend: { limit: 30, windowMs: 10_000 },
   /** Edits, deletes and reactions of one user. */
   messageChange: { limit: 30, windowMs: 10_000 },
+  /** New calls of one user. */
+  callInvite: { limit: 10, windowMs: MINUTE },
   /** Typing, read and presence events of one connection. Extra events are dropped. */
   signal: { limit: 60, windowMs: 10_000 },
 } as const;

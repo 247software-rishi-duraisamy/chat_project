@@ -14,10 +14,12 @@ import {
   othersReadUpTo,
   typingLabel,
 } from '@/chat/format';
+import { useCall } from '@/calls/useCall';
 import { useChat } from '@/chat/useChat';
 import { useMutedConversations, useNotifications } from '@/chat/useNotifications';
 import { usePresence } from '@/chat/usePresence';
 import { useTyping } from '@/chat/useTyping';
+import { CallView } from '@/components/CallView';
 import { Composer } from '@/components/Composer';
 import { ConversationList } from '@/components/ConversationList';
 import { GroupInfo } from '@/components/GroupInfo';
@@ -108,6 +110,15 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
     onOpen: navigate,
   });
   const [promptDismissed, setPromptDismissed] = useState(false);
+  const calls = useCall(socket);
+  const { call } = calls;
+  const callPeerName =
+    call.phase === 'idle'
+      ? ''
+      : (state.conversations
+          .find((c) => c.id === call.conversationId)
+          ?.members.find((m) => m.id === call.peerId)?.displayName ?? 'Someone');
+  const canCall = status === 'connected' && (call.phase === 'idle' || call.phase === 'ended');
 
   const totalUnread = state.conversations.reduce((sum, c) => sum + c.unreadCount, 0);
   useEffect(() => {
@@ -235,7 +246,24 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
                   text={headerStatus(selected, user.id, typing[selected.id] ?? [], presence)}
                 />
               </div>
-              <span className="ml-auto">
+              {selected.type === 'direct' &&
+                (['audio', 'video'] as const).map((kind) => {
+                  const peer = selected.members.find((m) => m.id !== user.id);
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      disabled={!canCall || !peer}
+                      onClick={() => peer && void calls.start(selected.id, peer.id, kind)}
+                      aria-label={kind === 'video' ? 'Video call' : 'Voice call'}
+                      title={kind === 'video' ? 'Video call' : 'Voice call'}
+                      className={`${kind === 'audio' ? 'ml-auto' : ''} rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800`}
+                    >
+                      {kind === 'video' ? '🎥' : '📞'}
+                    </button>
+                  );
+                })}
+              <span className={selected.type === 'direct' ? '' : 'ml-auto'}>
                 <MuteButton
                   muted={muted.includes(selected.id)}
                   onToggle={() => toggleMute(selected.id)}
@@ -348,6 +376,21 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
             setInfoFor(null);
             navigate(null);
           }}
+        />
+      )}
+      {call.phase !== 'idle' && (
+        <CallView
+          call={call}
+          peerName={callPeerName}
+          localStream={calls.localStream}
+          remoteStream={calls.remoteStream}
+          muted={calls.muted}
+          cameraOff={calls.cameraOff}
+          onAccept={() => void calls.accept()}
+          onDecline={calls.decline}
+          onHangUp={calls.hangUp}
+          onToggleMute={calls.toggleMute}
+          onToggleCamera={calls.toggleCamera}
         />
       )}
     </div>

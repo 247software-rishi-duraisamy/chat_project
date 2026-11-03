@@ -57,7 +57,27 @@ describe('loadConfig', () => {
         NODE_ENV: 'production',
         S3_ACCESS_KEY_ID: 'key',
         S3_SECRET_ACCESS_KEY: 'secret',
+        TURN_SECRET: 'turn',
       }).S3_ACCESS_KEY_ID,
     ).toBe('key');
+  });
+
+  it('has local STUN and TURN defaults, and needs a TURN secret in production', () => {
+    expect(loadConfig(secrets)).toMatchObject({
+      STUN_URLS: ['stun:localhost:3478'],
+      TURN_URLS: ['turn:localhost:3478?transport=udp', 'turn:localhost:3478?transport=tcp'],
+      TURN_SECRET: 'letschat-dev-turn-secret',
+    });
+    const production = {
+      ...secrets,
+      NODE_ENV: 'production',
+      S3_ACCESS_KEY_ID: 'k',
+      S3_SECRET_ACCESS_KEY: 's',
+    };
+    expect(() => loadConfig(production)).toThrow(/TURN_SECRET/);
+    expect(
+      loadConfig({ ...production, TURN_SECRET: 't', TURN_URLS: 'turn:a:3478, turns:b:5349' })
+        .TURN_URLS,
+    ).toEqual(['turn:a:3478', 'turns:b:5349']);
   });
 });

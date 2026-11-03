@@ -2,6 +2,7 @@ import type {
   CreateGroupRequest,
   ConversationListResponse,
   ConversationResponse,
+  IceServersResponse,
   MessagePage,
   MessageSearchResponse,
   SetRoleRequest,
@@ -27,6 +28,7 @@ export const chatApi = {
     authedRequest<MessageSearchResponse>(
       `/api/messages/search?${new URLSearchParams(before ? { q, before } : { q })}`,
     ),
+  iceServers: () => authedRequest<IceServersResponse>('/api/calls/ice-servers'),
   getConversation: (conversationId: string) =>
     authedRequest<ConversationResponse>(`/api/conversations/${conversationId}`),
   createGroup: (body: CreateGroupRequest) =>

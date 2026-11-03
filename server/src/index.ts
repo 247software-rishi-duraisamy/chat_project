@@ -53,6 +53,7 @@ const { httpServer, io } = createHttpServer({
   chat,
   presence,
   media,
+  ice: { stunUrls: config.STUN_URLS, turnUrls: config.TURN_URLS, turnSecret: config.TURN_SECRET },
 });
 
 // Uploads fail until the bucket exists. Chat without attachments works without the storage.

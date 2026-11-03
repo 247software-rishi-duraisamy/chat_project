@@ -13,7 +13,7 @@ A realtime chat application: React + Vite on the web, Node.js + Express + Socket
 ## Requirements
 
 - Node.js 24 or later
-- Docker (for MongoDB, Redis and SeaweedFS)
+- Docker (for MongoDB, Redis, SeaweedFS and the coturn TURN server)
 
 ## Start
 
@@ -26,21 +26,24 @@ A realtime chat application: React + Vite on the web, Node.js + Express + Socket
 
 The server reads these environment variables. The server does not start without the two JWT secrets.
 
-| Variable               | Default                                                               |
-| ---------------------- | --------------------------------------------------------------------- |
-| `JWT_ACCESS_SECRET`    | none, required (32 characters min.)                                   |
-| `JWT_REFRESH_SECRET`   | none, required, different from above                                  |
-| `PORT`                 | `4000`                                                                |
-| `MONGO_URI`            | `mongodb://localhost:27018/letschat`                                  |
-| `REDIS_URL`            | `redis://localhost:6380`                                              |
-| `S3_ENDPOINT`          | `http://localhost:8333`                                               |
-| `S3_PUBLIC_URL`        | the value of `S3_ENDPOINT` (the S3 address in the links for browsers) |
-| `S3_REGION`            | `us-east-1`                                                           |
-| `S3_BUCKET`            | `letschat-media`                                                      |
-| `S3_ACCESS_KEY_ID`     | the local SeaweedFS key; required in production                       |
-| `S3_SECRET_ACCESS_KEY` | the local SeaweedFS key; required in production                       |
-| `CLIENT_ORIGIN`        | `http://localhost:5173`                                               |
-| `BCRYPT_ROUNDS`        | `12`                                                                  |
+| Variable               | Default                                                                 |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`    | none, required (32 characters min.)                                     |
+| `JWT_REFRESH_SECRET`   | none, required, different from above                                    |
+| `PORT`                 | `4000`                                                                  |
+| `MONGO_URI`            | `mongodb://localhost:27018/letschat`                                    |
+| `REDIS_URL`            | `redis://localhost:6380`                                                |
+| `S3_ENDPOINT`          | `http://localhost:8333`                                                 |
+| `S3_PUBLIC_URL`        | the value of `S3_ENDPOINT` (the S3 address in the links for browsers)   |
+| `S3_REGION`            | `us-east-1`                                                             |
+| `S3_BUCKET`            | `letschat-media`                                                        |
+| `S3_ACCESS_KEY_ID`     | the local SeaweedFS key; required in production                         |
+| `S3_SECRET_ACCESS_KEY` | the local SeaweedFS key; required in production                         |
+| `CLIENT_ORIGIN`        | `http://localhost:5173`                                                 |
+| `BCRYPT_ROUNDS`        | `12`                                                                    |
+| `STUN_URLS`            | `stun:localhost:3478` (a comma-separated list)                          |
+| `TURN_URLS`            | `turn:localhost:3478?transport=udp,turn:localhost:3478?transport=tcp`   |
+| `TURN_SECRET`          | the local coturn secret; required in production when `TURN_URLS` is set |
 
 To make a secret, run `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 
@@ -149,6 +152,16 @@ All these endpoints need a login.
 - After a reconnect, the client loads the conversation list and the open conversation again.
 - A reaction is one of 👍 ❤️ 😂 😮 😢 🙏. Any member can react to a text message that is not deleted. A reaction does not change the preview or the unread count.
 - A reply shows the original message as it is now: an edit or a delete of the original changes the quote.
+
+## Calls
+
+- A direct conversation has a 📞 voice call and a 🎥 video call button. A call rings all tabs of the other person for 30 seconds. One tab answers, and the other tabs stop.
+- The browsers connect directly with WebRTC. The server only rings, passes the WebRTC data between the two tabs of the call (`call:invite`, `call:accept`, `call:decline`, `call:end`, `call:signal`) and ends the call when a tab disconnects. WebRTC encrypts the sound and the picture.
+- Each user has at most one call. A call to a user in another call ends as "busy".
+- The history of the conversation shows each call, for example "Video call · 1:05" or "Missed voice call".
+- `GET /api/calls/ice-servers` gives the STUN and TURN servers, with a TURN key for 6 hours in the coturn "REST API" format (user `expiry:userId`, password HMAC-SHA1 with `TURN_SECRET`).
+- The `coturn` container is the TURN relay for networks that cannot connect directly. It uses host networking, port 3478 and the UDP ports 49160–49200. For a deployment, open these ports and set `TURN_URLS` to the public address.
+- The call state is in the memory of the server process. Calls need one server process until the Socket.IO Redis adapter is in place.
 
 ## Notifications
 

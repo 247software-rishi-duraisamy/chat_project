@@ -3,6 +3,9 @@ import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import {
+  CALL_ID_MAX_LENGTH,
+  CALL_SDP_MAX_LENGTH,
+  callSummaryText,
   CLIENT_ID_MAX_LENGTH,
   MESSAGE_MAX_ATTACHMENTS,
   MESSAGE_MAX_LENGTH,
@@ -17,6 +20,7 @@ import {
   type UserSummary,
 } from '@letschat/shared';
 import { ACCESS_COOKIE } from './auth/cookies.js';
+import { createCallService, type CallOutcome } from './calls/service.js';
 import type { TokenService } from './auth/tokens.js';
 import type { ChatNotifier } from './chat/notifier.js';
 import { InvalidReplyError, MessageChangeError, type ChatStore } from './chat/store.js';
@@ -66,6 +70,29 @@ const readSchema = z.object({ conversationId: objectId, messageId: objectId });
 const typingSchema = z.object({ conversationId: objectId, typing: z.boolean() });
 const presenceQuerySchema = z.array(objectId).max(PRESENCE_QUERY_MAX);
 
+const callIdSchema = z.string().min(1).max(CALL_ID_MAX_LENGTH);
+const callInviteSchema = z.object({
+  callId: callIdSchema,
+  conversationId: objectId,
+  kind: z.enum(['audio', 'video']),
+});
+const callIdPayloadSchema = z.object({ callId: callIdSchema });
+const callSignalSchema = z.object({
+  callId: callIdSchema,
+  signal: z.discriminatedUnion('type', [
+    z.object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(CALL_SDP_MAX_LENGTH) }),
+    z.object({
+      type: z.literal('candidate'),
+      candidate: z.object({
+        candidate: z.string().max(1000),
+        sdpMid: z.string().max(100).nullable(),
+        sdpMLineIndex: z.number().int().min(0).max(100).nullable(),
+        usernameFragment: z.string().max(100).nullable().optional(),
+      }),
+    }),
+  ]),
+});
+
 /** Each socket joins the room of its user, so that a message reaches every tab of every member. */
 const userRoom = (userId: string) => `user:${userId}`;
 /** Each socket also joins the room of its login session, so that a logout can close it. */
@@ -77,6 +104,11 @@ const sessionRoom = (sessionId: string) => `session:${sessionId}`;
  */
 export function endSessionSockets(io: ChatServer, sessionId: string): void {
   io.in(sessionRoom(sessionId)).disconnectSockets(true);
+}
+
+/** Sends an event whose name is a type parameter. TypeScript cannot match such a name to its payload. */
+function emitTo(target: { emit: (...args: never[]) => unknown }, event: string, payload: unknown) {
+  (target.emit as (event: string, payload: unknown) => unknown)(event, payload);
 }
 
 /**
@@ -132,6 +164,38 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
   const sendLimiter = createRateLimiter(RATE_LIMITS.messageSend);
   const changeLimiter = createRateLimiter(RATE_LIMITS.messageChange);
   const signalLimiter = createRateLimiter(RATE_LIMITS.signal);
+  const callLimiter = createRateLimiter(RATE_LIMITS.callInvite);
+
+  /** Writes a finished call in the history of the conversation, for example "Missed voice call". */
+  async function recordCall(outcome: CallOutcome) {
+    try {
+      const message = await chat.createSystemMessage(
+        outcome.conversationId,
+        outcome.callerId,
+        callSummaryText(outcome),
+      );
+      const members = await chat.memberIds(outcome.conversationId);
+      io.to(members.map(userRoom)).emit('message:new', message);
+    } catch (err) {
+      console.error(`[calls] could not record call ${outcome.callId}:`, err);
+    }
+  }
+
+  const calls = createCallService({
+    async directPeer(conversationId, userId) {
+      const conversation = await chat.getConversation(conversationId, userId);
+      if (conversation?.type !== 'direct') return null;
+      return conversation.members.find((m) => m.id !== userId)?.id ?? null;
+    },
+    toUser(userId, event, payload, exceptSocketId) {
+      const room = io.to(userRoom(userId));
+      emitTo(exceptSocketId ? room.except(exceptSocketId) : room, event, payload);
+    },
+    toSocket(socketId, event, payload) {
+      emitTo(io.to(socketId), event, payload);
+    },
+    onFinished: (outcome) => void recordCall(outcome),
+  });
 
   presence.onChange((change, contactIds) => {
     io.to(contactIds.map(userRoom)).emit('presence', change);
@@ -149,7 +213,10 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
     // The server checks the token only at the start. So the socket closes when the token expires,
     // and the client connects again with a new token.
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, expiresAt - Date.now()));
-    socket.on('disconnect', () => clearTimeout(expiry));
+    socket.on('disconnect', () => {
+      clearTimeout(expiry);
+      calls.socketClosed(socket.id);
+    });
     presence.connected(userId, socket.id).catch(logPresenceError('connect', userId));
     socket.on('disconnect', () => {
       presence.disconnected(userId, socket.id).catch(logPresenceError('disconnect', userId));
@@ -278,6 +345,42 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
       } catch (err) {
         console.error(`[socket] typing failed for ${conversationId}:`, err);
       }
+    });
+
+    socket.on('call:invite', async (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const refused = limited(callLimiter);
+      if (refused) return ack({ ok: false, error: refused });
+      const parsed = callInviteSchema.safeParse(payload);
+      if (!parsed.success) return ack({ ok: false, error: 'Invalid call' });
+      try {
+        ack(await calls.invite(socket.id, userId, parsed.data));
+      } catch (err) {
+        console.error('[socket] call:invite failed:', err);
+        ack({ ok: false, error: 'Could not start the call' });
+      }
+    });
+
+    socket.on('call:accept', (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const parsed = callIdPayloadSchema.safeParse(payload);
+      if (!parsed.success) return ack({ ok: false, error: 'Invalid call' });
+      ack(calls.accept(socket.id, userId, parsed.data.callId));
+    });
+
+    socket.on('call:decline', (payload) => {
+      const parsed = callIdPayloadSchema.safeParse(payload);
+      if (parsed.success) calls.decline(userId, parsed.data.callId);
+    });
+
+    socket.on('call:end', (payload) => {
+      const parsed = callIdPayloadSchema.safeParse(payload);
+      if (parsed.success) calls.end(socket.id, parsed.data.callId);
+    });
+
+    socket.on('call:signal', (payload) => {
+      const parsed = callSignalSchema.safeParse(payload);
+      if (parsed.success) calls.signal(socket.id, parsed.data.callId, parsed.data.signal);
     });
 
     socket.on('presence:get', async (userIds, ack) => {

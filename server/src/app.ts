@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { ApiError, HealthResponse } from '@letschat/shared';
 import { createAuthRouter, type AuthDeps } from './auth/routes.js';
+import { createCallRouter, type IceConfig } from './calls/iceServers.js';
 import { createGroupService } from './chat/groups.js';
 import { silentNotifier, type ChatNotifier } from './chat/notifier.js';
 import { createConversationRouter, createMessageRouter, createUserRouter } from './chat/routes.js';
@@ -17,6 +18,8 @@ export interface AppDeps {
   chat: ChatStore;
   /** Sends live updates for changes that arrive over HTTP, for example group changes. */
   notifier?: ChatNotifier;
+  /** The STUN and TURN servers for calls. */
+  ice: IceConfig;
   /** Uploads and attachments. Without it, the media routes do not exist. */
   media?: MediaService;
 }
@@ -42,6 +45,7 @@ export function createApp(deps: AppDeps): Express {
   const chatDeps = { chat: deps.chat, tokens: deps.auth.tokens };
   app.use('/api/users', createUserRouter(chatDeps));
   app.use('/api/messages', createMessageRouter(chatDeps));
+  app.use('/api/calls', createCallRouter({ tokens: deps.auth.tokens, ice: deps.ice }));
   app.use(
     '/api/conversations',
     createConversationRouter({

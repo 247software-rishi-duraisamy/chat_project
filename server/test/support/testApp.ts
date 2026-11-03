@@ -6,6 +6,13 @@ import { createTokenService } from '../../src/auth/tokens.js';
 import { createChatStore } from '../../src/chat/store.js';
 import { createMemoryStore } from './memoryStore.js';
 
+/** STUN and TURN servers for tests. */
+export const testIce = {
+  stunUrls: ['stun:localhost:3478'],
+  turnUrls: ['turn:localhost:3478'],
+  turnSecret: 'test',
+};
+
 export const testSecrets = {
   accessSecret: 'test-access-secret-that-is-at-least-32-chars',
   refreshSecret: 'test-refresh-secret-that-is-at-least-32-chars',
@@ -41,6 +48,7 @@ export function createTestApp(
     chat,
     notifier: options.notifier,
     media: options.media,
+    ice: testIce,
   });
   return { app, store, tokens, chat };
 }

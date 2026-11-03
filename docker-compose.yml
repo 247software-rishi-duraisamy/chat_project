@@ -28,6 +28,26 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-letschat-dev-secret}
     volumes: [seaweedfs-data:/data]
 
+  # TURN relay for calls between networks that cannot connect directly. Host networking, because the
+  # relay uses a range of UDP ports. The secret is for local development only.
+  coturn:
+    image: coturn/coturn:4.6.3
+    container_name: letschat-coturn
+    network_mode: host
+    command:
+      - -n
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:-letschat-dev-turn-secret}
+      - --realm=letschat
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --log-file=stdout
+
 volumes:
   mongo-data:
   redis-data:

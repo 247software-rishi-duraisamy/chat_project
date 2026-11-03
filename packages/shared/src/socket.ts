@@ -1,3 +1,11 @@
+import type {
+  CallEndedEvent,
+  CallIdPayload,
+  CallInvitePayload,
+  CallInviteResult,
+  CallSignalPayload,
+  IncomingCallEvent,
+} from './calls.js';
 import type { Message, Presence, ReactionEmoji, UserSummary } from './chat.js';
 
 export interface SendMessagePayload {
@@ -73,6 +81,13 @@ export interface ServerToClientEvents {
   'conversation:changed': (event: { conversationId: string }) => void;
   /** You are not a member any more: you left the group, or somebody removed you. */
   'conversation:removed': (event: { conversationId: string }) => void;
+  /** Somebody calls you. All your tabs get it. */
+  'call:incoming': (event: IncomingCallEvent) => void;
+  /** The person that you call answered. Only the tab that called gets it. */
+  'call:accepted': (event: CallIdPayload) => void;
+  /** WebRTC data from the other tab of the call. */
+  'call:signal': (event: CallSignalPayload) => void;
+  'call:ended': (event: CallEndedEvent) => void;
 }
 
 /** Events that a client sends to the server. */
@@ -87,6 +102,14 @@ export interface ClientToServerEvents {
   'message:react': (payload: ReactPayload, ack: (result: MessageChangeResult) => void) => void;
   'conversation:read': (payload: ReadPayload) => void;
   typing: (payload: TypingPayload) => void;
+  /** Calls the other member of a direct conversation. */
+  'call:invite': (payload: CallInvitePayload, ack: (result: CallInviteResult) => void) => void;
+  /** Answers a call. The other tabs of the user stop ringing. */
+  'call:accept': (payload: CallIdPayload, ack: (result: CallInviteResult) => void) => void;
+  'call:decline': (payload: CallIdPayload) => void;
+  /** Hangs up, or stops calling before an answer. */
+  'call:end': (payload: CallIdPayload) => void;
+  'call:signal': (payload: CallSignalPayload) => void;
   /** The presence of users who share a conversation with you. Other users are left out. */
   'presence:get': (userIds: string[], ack: (presence: Presence[]) => void) => void;
 }
