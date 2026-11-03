@@ -64,6 +64,9 @@ const inRange = (value: number | undefined, max: number) =>
  * a file only when its sender uploaded the file to the same conversation.
  * @param deps.storage The S3 storage for the files.
  */
+/** The most files that one cleanup run deletes. The next run deletes the rest. */
+const ORPHAN_BATCH_SIZE = 500;
+
 export function createMediaService(deps: { storage: Storage }) {
   const { storage } = deps;
 
@@ -172,6 +175,32 @@ export function createMediaService(deps: { storage: Storage }) {
       if (docs.length === 0) return;
       await AttachmentModel.deleteMany({ _id: { $in: docs.map((d) => d._id) } });
       await Promise.all(docs.map((d) => storage.remove(d.key)));
+    },
+
+    /**
+     * Deletes files that no message uses and that were uploaded before the cutoff, for example
+     * files that the user uploaded but never sent. A message can take a file until its record goes.
+     * @returns The number of deleted files.
+     */
+    async removeOrphans(uploadedBefore: Date): Promise<number> {
+      const docs = await AttachmentModel.find(
+        { messageId: null, createdAt: { $lt: uploadedBefore } },
+        { _id: 1 },
+      )
+        .limit(ORPHAN_BATCH_SIZE)
+        .lean<AttachmentDoc[]>();
+      let removed = 0;
+      for (const { _id } of docs) {
+        // The filter keeps a file that a message took after the search.
+        const doc = await AttachmentModel.findOneAndDelete({
+          _id,
+          messageId: null,
+        }).lean<AttachmentDoc>();
+        if (!doc) continue;
+        await storage.remove(doc.key);
+        removed++;
+      }
+      return removed;
     },
 
     /**

@@ -4,6 +4,7 @@ import { createChatStore } from './chat/store.js';
 import { loadConfig } from './config.js';
 import { connectDatabase, disconnectDatabase, isDatabaseUp } from './db.js';
 import { createHttpServer } from './httpServer.js';
+import { startOrphanCleanup } from './media/cleanup.js';
 import { createMediaService } from './media/service.js';
 import { createStorage } from './media/storage.js';
 import { createPresenceService } from './presence/service.js';
@@ -67,12 +68,15 @@ try {
   console.error('[db] connection failed, health will report degraded:', (err as Error).message);
 }
 
+const stopCleanup = startOrphanCleanup(media);
+
 httpServer.listen(config.PORT, () => {
   console.log(`[server] listening on http://localhost:${config.PORT}`);
 });
 
 async function shutdown(signal: string): Promise<void> {
   console.log(`[server] ${signal} received, shutting down`);
+  stopCleanup();
   await io.close();
   await presence.stop();
   redis.destroy();

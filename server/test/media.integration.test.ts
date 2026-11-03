@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTACHMENT_MAX_BYTES, VOICE_MAX_DURATION_MS } from '@letschat/shared';
 import { createMongoStore } from '../src/auth/mongoStore.js';
 import { createChatStore } from '../src/chat/store.js';
+import { AttachmentModel } from '../src/media/models.js';
 import { AttachmentError, createMediaService } from '../src/media/service.js';
 import { useTestDatabase } from './support/mongo.js';
 import { useTestStorage } from './support/storage.js';
@@ -267,6 +268,26 @@ describe('media service', () => {
       expect(await media.downloadUrl(pending.id, bob.id)).toBeNull();
       expect(await media.downloadUrl(pending.id, alice.id)).toEqual(expect.any(String));
       expect(await media.downloadUrl('not-an-id', alice.id)).toBeNull();
+    });
+  });
+
+  describe('removeOrphans', () => {
+    it('deletes old files that no message uses, and keeps new and used files', async () => {
+      const { alice, conversationId } = await setup();
+      const orphan = await upload(alice.id, conversationId, text('old'), 'old.txt');
+      const used = await upload(alice.id, conversationId, text('used'), 'used.txt');
+      await media.claim([used.id], { userId: alice.id, conversationId, messageId: messageId() });
+      const cutoff = new Date();
+      const fresh = await upload(alice.id, conversationId, text('new'), 'new.txt');
+      const orphanKey = (await AttachmentModel.findById(orphan.id).lean())!.key;
+
+      const removed = await media.removeOrphans(cutoff);
+
+      expect(removed).toBe(1);
+      expect(await AttachmentModel.exists({ _id: orphan.id })).toBeNull();
+      expect(await storage.stat(orphanKey)).toBeNull();
+      expect(await media.downloadUrl(used.id, alice.id)).toEqual(expect.any(String));
+      expect(await media.downloadUrl(fresh.id, alice.id)).toEqual(expect.any(String));
     });
   });
 });
