@@ -17,27 +17,55 @@ export class ApiRequestError extends Error {
   }
 }
 
+export const SERVER_UNREACHABLE = 'Cannot reach the server. Check your connection and try again.';
+
+/** The status of an ApiRequestError when the server did not answer. */
+const UNREACHABLE_STATUS = 0;
+
+/** True for an error without an answer from the server: the network or the server is down. */
+export const isUnreachable = (err: unknown) =>
+  err instanceof ApiRequestError && err.status === UNREACHABLE_STATUS;
+
+const unreachable = () => new ApiRequestError(UNREACHABLE_STATUS, { error: SERVER_UNREACHABLE });
+
 /** The auth cookies are httpOnly, so the browser sends them and this code never sees them. */
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('Content-Type', 'application/json');
 
-  const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  } catch {
+    // fetch fails only when no answer arrives.
+    throw unreachable();
+  }
   if (res.status === 204) return undefined as T;
 
-  const body = await res.json().catch(() => ({ error: res.statusText || 'Request failed' }));
-  if (!res.ok) throw new ApiRequestError(res.status, body as ApiError);
+  const body = (await res.json().catch(() => null)) as ApiError | null;
+  // Our server always answers errors with JSON. A 5xx without it comes from a proxy, for example
+  // the dev proxy when the server is down.
+  if (!body && res.status >= 500) throw unreachable();
+  if (!res.ok)
+    throw new ApiRequestError(res.status, body ?? { error: res.statusText || 'Request failed' });
   return body as T;
 }
 
 let refreshing: Promise<boolean> | null = null;
 
-/** Gets new tokens with the refresh cookie. Parallel calls share one request. */
+/**
+ * Gets new tokens with the refresh cookie. Parallel calls share one request.
+ * @returns False when the session has ended.
+ * @throws ApiRequestError when the server cannot be reached, because the session can still be valid.
+ */
 export function refreshSession(): Promise<boolean> {
   refreshing ??= request<AuthResponse>('/api/auth/refresh', { method: 'POST' })
     .then(
       () => true,
-      () => false,
+      (err: unknown) => {
+        if (isUnreachable(err)) throw err;
+        return false;
+      },
     )
     .finally(() => {
       refreshing = null;

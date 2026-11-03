@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiRequestError, authApi } from '@/lib/api';
+import {
+  ApiRequestError,
+  authApi,
+  isUnreachable,
+  refreshSession,
+  SERVER_UNREACHABLE,
+} from '@/lib/api';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -89,5 +95,37 @@ describe('api', () => {
       status: 401,
     });
     expect(calledPaths()).toEqual(['/api/auth/login']);
+  });
+
+  describe('when the server cannot be reached', () => {
+    it('gives status 0 and a clear message for a network failure', async () => {
+      fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      const err = await authApi.login({ email: user.email, password: 'pw' }).catch((e) => e);
+
+      expect(err).toBeInstanceOf(ApiRequestError);
+      expect(err).toMatchObject({ status: 0, message: SERVER_UNREACHABLE });
+      expect(isUnreachable(err)).toBe(true);
+    });
+
+    it('treats a 5xx answer without our JSON as unreachable, for example from a proxy', async () => {
+      fetchMock.mockResolvedValueOnce(new Response('<html>Bad Gateway</html>', { status: 502 }));
+      await expect(authApi.login({ email: user.email, password: 'pw' })).rejects.toMatchObject({
+        status: 0,
+      });
+    });
+
+    it('keeps a 500 error of our server', async () => {
+      fetchMock.mockResolvedValueOnce(json(500, { error: 'Internal server error' }));
+      await expect(authApi.login({ email: user.email, password: 'pw' })).rejects.toMatchObject({
+        status: 500,
+        message: 'Internal server error',
+      });
+    });
+
+    it('does not report a refresh as failed, so that the session stays', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(refreshSession()).rejects.toMatchObject({ status: 0 });
+    });
   });
 });

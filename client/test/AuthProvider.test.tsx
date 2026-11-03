@@ -25,6 +25,7 @@ const user = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 const notLoggedIn = () => new ApiRequestError(401, { error: 'Not logged in' });
+const unreachable = () => new ApiRequestError(0, { error: 'Cannot reach the server' });
 
 function renderAuth() {
   return renderHook(() => useAuth(), { wrapper: AuthProvider });
@@ -74,6 +75,30 @@ describe('AuthProvider', () => {
     });
     expect(renewed).toBe(false);
     expect(result.current.state.status).toBe('guest');
+  });
+
+  it('shows "offline" when the server cannot be reached at the start, and tries again', async () => {
+    vi.mocked(authApi.me).mockRejectedValueOnce(unreachable()).mockResolvedValueOnce({ user });
+    const { result } = renderAuth();
+    await waitFor(() => expect(result.current.state.status).toBe('offline'));
+
+    await act(() => result.current.retry());
+
+    expect(result.current.state).toEqual({ status: 'authenticated', user });
+  });
+
+  it('stays logged in when a renewal cannot reach the server', async () => {
+    vi.mocked(authApi.me).mockResolvedValue({ user });
+    vi.mocked(refreshSession).mockRejectedValue(unreachable());
+    const { result } = renderAuth();
+    await waitFor(() => expect(result.current.state.status).toBe('authenticated'));
+
+    let renewed: boolean | undefined;
+    await act(async () => {
+      renewed = await result.current.renewSession();
+    });
+    expect(renewed).toBe(false);
+    expect(result.current.state.status).toBe('authenticated');
   });
 
   it('updates the user after a profile change', async () => {

@@ -8,10 +8,14 @@ import {
   type ReactNode,
 } from 'react';
 import type { LoginRequest, PublicUser, RegisterRequest } from '@letschat/shared';
-import { authApi, refreshSession } from '@/lib/api';
+import { authApi, isUnreachable, refreshSession } from '@/lib/api';
 
 export type AuthState =
-  { status: 'loading' } | { status: 'guest' } | { status: 'authenticated'; user: PublicUser };
+  | { status: 'loading' }
+  | { status: 'guest' }
+  /** The server did not answer at the start, so the login state is not known. */
+  | { status: 'offline' }
+  | { status: 'authenticated'; user: PublicUser };
 
 interface AuthContextValue {
   state: AuthState;
@@ -19,8 +23,22 @@ interface AuthContextValue {
   register(input: RegisterRequest): Promise<void>;
   logout(): Promise<void>;
   updateProfile(displayName: string): Promise<void>;
-  /** Gets new tokens. Returns false and logs the user out when the session has ended. */
+  /**
+   * Gets new tokens. Returns false and logs the user out when the session has ended. Returns false
+   * without a logout when the server cannot be reached.
+   */
   renewSession(): Promise<boolean>;
+  /** Checks the session again, after the state "offline". */
+  retry(): Promise<void>;
+}
+
+/** Asks the server for the logged-in user. */
+async function sessionState(): Promise<AuthState> {
+  try {
+    return { status: 'authenticated', user: (await authApi.me()).user };
+  } catch (err) {
+    return { status: isUnreachable(err) ? 'offline' : 'guest' };
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -30,13 +48,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    authApi.me().then(
-      ({ user }) => active && setState({ status: 'authenticated', user }),
-      () => active && setState({ status: 'guest' }),
-    );
+    void sessionState().then((next) => active && setState(next));
     return () => {
       active = false;
     };
+  }, []);
+
+  const retry = useCallback(async () => {
+    setState({ status: 'loading' });
+    setState(await sessionState());
   }, []);
 
   const login = useCallback(async (input: LoginRequest) => {
@@ -63,14 +83,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const renewSession = useCallback(async () => {
-    const renewed = await refreshSession();
-    if (!renewed) setState({ status: 'guest' });
-    return renewed;
+    try {
+      const renewed = await refreshSession();
+      if (!renewed) setState({ status: 'guest' });
+      return renewed;
+    } catch (err) {
+      // No answer from the server: the session can still be valid, so stay logged in.
+      if (!isUnreachable(err)) throw err;
+      return false;
+    }
   }, []);
 
   const value = useMemo(
-    () => ({ state, login, register, logout, updateProfile, renewSession }),
-    [state, login, register, logout, updateProfile, renewSession],
+    () => ({ state, login, register, logout, updateProfile, renewSession, retry }),
+    [state, login, register, logout, updateProfile, renewSession, retry],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
