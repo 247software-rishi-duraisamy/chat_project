@@ -22,9 +22,13 @@ import type { ChatNotifier } from './chat/notifier.js';
 import { InvalidReplyError, MessageChangeError, type ChatStore } from './chat/store.js';
 import { AttachmentError } from './media/service.js';
 import type { PresenceService } from './presence/service.js';
+import { createRateLimiter, RATE_LIMITS, tooManyText } from './rateLimit.js';
 
 interface SocketData {
   userId: string;
+  sessionId: string | null;
+  /** The end of the access token, in milliseconds since 1970. */
+  expiresAt: number;
 }
 
 export type ChatServer = Server<ClientToServerEvents, ServerToClientEvents, object, SocketData>;
@@ -64,6 +68,16 @@ const presenceQuerySchema = z.array(objectId).max(PRESENCE_QUERY_MAX);
 
 /** Each socket joins the room of its user, so that a message reaches every tab of every member. */
 const userRoom = (userId: string) => `user:${userId}`;
+/** Each socket also joins the room of its login session, so that a logout can close it. */
+const sessionRoom = (sessionId: string) => `session:${sessionId}`;
+
+/**
+ * Closes the sockets of a login session, for example after a logout. A closed client connects
+ * again only with a new login.
+ */
+export function endSessionSockets(io: ChatServer, sessionId: string): void {
+  io.in(sessionRoom(sessionId)).disconnectSockets(true);
+}
 
 /**
  * Sends a changed display name to the users who share a conversation with the user.
@@ -108,11 +122,16 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
   // The browser sends the access token cookie with the handshake. Connections without it are rejected.
   io.use((socket, next) => {
     const cookies = parseCookie(socket.handshake.headers.cookie ?? '');
-    const userId = tokens.verifyAccess(cookies[ACCESS_COOKIE]);
-    if (!userId) return next(new Error(SOCKET_UNAUTHORIZED));
-    socket.data.userId = userId;
+    const claims = tokens.verifyAccessToken(cookies[ACCESS_COOKIE]);
+    if (!claims) return next(new Error(SOCKET_UNAUTHORIZED));
+    socket.data = claims;
     next();
   });
+
+  // One count for all tabs of a user, so that more tabs do not give more messages.
+  const sendLimiter = createRateLimiter(RATE_LIMITS.messageSend);
+  const changeLimiter = createRateLimiter(RATE_LIMITS.messageChange);
+  const signalLimiter = createRateLimiter(RATE_LIMITS.signal);
 
   presence.onChange((change, contactIds) => {
     io.to(contactIds.map(userRoom)).emit('presence', change);
@@ -124,8 +143,13 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
   };
 
   io.on('connection', (socket) => {
-    const { userId } = socket.data;
+    const { userId, sessionId, expiresAt } = socket.data;
     void socket.join(userRoom(userId));
+    if (sessionId) void socket.join(sessionRoom(sessionId));
+    // The server checks the token only at the start. So the socket closes when the token expires,
+    // and the client connects again with a new token.
+    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, expiresAt - Date.now()));
+    socket.on('disconnect', () => clearTimeout(expiry));
     presence.connected(userId, socket.id).catch(logPresenceError('connect', userId));
     socket.on('disconnect', () => {
       presence.disconnected(userId, socket.id).catch(logPresenceError('disconnect', userId));
@@ -137,6 +161,14 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
       serverTime: new Date().toISOString(),
     });
 
+    /** The refusal text when the user has no hits left, or null. */
+    const limited = (limiter: typeof sendLimiter) => {
+      const { allowed, retryAfterMs } = limiter.hit(userId);
+      return allowed ? null : tooManyText(retryAfterMs);
+    };
+    /** Typing, read and presence events: extra events are dropped without an answer. */
+    const signalAllowed = () => signalLimiter.hit(socket.id).allowed;
+
     socket.on('client:ping', (ack) => {
       if (typeof ack === 'function') ack({ serverTime: new Date().toISOString() });
     });
@@ -146,6 +178,8 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
         if (typeof ack === 'function') ack(result);
       };
 
+      const refused = limited(sendLimiter);
+      if (refused) return reply({ ok: false, error: refused });
       const parsed = sendMessageSchema.safeParse(payload);
       if (!parsed.success) return reply({ ok: false, error: 'Invalid message' });
 
@@ -172,6 +206,8 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
       change: () => Promise<Message>,
       reply: (result: MessageChangeResult) => void,
     ) {
+      const refused = limited(changeLimiter);
+      if (refused) return reply({ ok: false, error: refused });
       try {
         const message = await change();
         const members = await chat.memberIds(message.conversationId);
@@ -209,6 +245,7 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
     });
 
     socket.on('conversation:read', async (payload) => {
+      if (!signalAllowed()) return;
       const parsed = readSchema.safeParse(payload);
       if (!parsed.success) return;
       const { conversationId, messageId } = parsed.data;
@@ -227,6 +264,7 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
     });
 
     socket.on('typing', async (payload) => {
+      if (!signalAllowed()) return;
       const parsed = typingSchema.safeParse(payload);
       if (!parsed.success) return;
       const { conversationId, typing } = parsed.data;
@@ -244,6 +282,7 @@ export function createSocketServer(httpServer: HttpServer, deps: SocketDeps): Ch
 
     socket.on('presence:get', async (userIds, ack) => {
       if (typeof ack !== 'function') return;
+      if (!signalAllowed()) return ack([]);
       const parsed = presenceQuerySchema.safeParse(userIds);
       if (!parsed.success) return ack([]);
       try {

@@ -5,6 +5,7 @@ import { ACCESS_COOKIE } from '../src/auth/cookies.js';
 import { createMongoStore } from '../src/auth/mongoStore.js';
 import { createChatStore } from '../src/chat/store.js';
 import { createMediaService } from '../src/media/service.js';
+import { RATE_LIMITS } from '../src/rateLimit.js';
 import { useTestDatabase } from './support/mongo.js';
 import { useTestStorage } from './support/storage.js';
 import { createTestApp } from './support/testApp.js';
@@ -156,6 +157,18 @@ describe('messages with attachments', () => {
   });
 
   describe('routes', () => {
+    it('POST /api/uploads returns 429 after too many upload requests of one user', async () => {
+      const { alice, bob, as } = await setup();
+      const post = (user: { id: string }) =>
+        request(app).post('/api/uploads').set('Cookie', as(user)).send({});
+
+      for (let i = 0; i < RATE_LIMITS.upload.limit; i++) {
+        expect((await post(alice)).status).toBe(400);
+      }
+      expect((await post(alice)).status).toBe(429);
+      expect((await post(bob)).status).toBe(400);
+    });
+
     it('POST /api/uploads returns 201 with an upload address', async () => {
       const { alice, conversationId, as } = await setup();
       const res = await request(app)

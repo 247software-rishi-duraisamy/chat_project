@@ -32,6 +32,22 @@ describe('useConnectionStatus', () => {
     expect(socket.disconnect).toHaveBeenCalledOnce();
   });
 
+  it('connects again when the server closes the connection, for example at token expiry', () => {
+    const socket = fakeSocket();
+    const { result } = renderHook(() => useConnectionStatus(socket));
+    act(() => void socket.emit('connect'));
+    vi.mocked(socket.connect).mockClear();
+
+    act(() => void socket.emit('disconnect', 'io server disconnect'));
+    expect(socket.connect).toHaveBeenCalledOnce();
+    expect(result.current).toBe('connecting');
+
+    // Other reasons: Socket.IO connects again by itself.
+    act(() => void socket.emit('disconnect', 'transport close'));
+    expect(socket.connect).toHaveBeenCalledOnce();
+    expect(result.current).toBe('disconnected');
+  });
+
   it('renews the session and connects again after an unauthorized error', async () => {
     const socket = fakeSocket();
     const renew = vi.fn().mockResolvedValue(true);

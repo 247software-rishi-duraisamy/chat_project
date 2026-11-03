@@ -4,6 +4,7 @@ import { Router, type Request, type Response } from 'express';
 import type { ApiError, AuthResponse, PublicUser, UserSummary } from '@letschat/shared';
 import { REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './cookies.js';
 import { requireAuth } from './middleware.js';
+import { createRateLimiter, rateLimit, RATE_LIMITS } from '../rateLimit.js';
 import { EmailTakenError, type AuthStore, type UserRecord } from './store.js';
 import { REFRESH_TOKEN_TTL_SECONDS, type TokenService } from './tokens.js';
 import { fieldErrors, loginSchema, profileSchema, registerSchema } from './validation.js';
@@ -16,6 +17,8 @@ export interface AuthDeps {
   secureCookies: boolean;
   /** Called after a display name change, so that contacts can get the new name at once. */
   onProfileUpdated?: (user: UserSummary) => Promise<void> | void;
+  /** Called after a logout ends a session, for example to close the sockets of the session. */
+  onLoggedOut?: (sessionId: string) => void;
 }
 
 const INVALID_CREDENTIALS: ApiError = { error: 'Invalid email or password' };
@@ -51,7 +54,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
     setAuthCookies(
       res,
       {
-        access: tokens.signAccess(user.id),
+        access: tokens.signAccess(user.id, session.id),
         refresh: tokens.signRefresh({ sessionId: session.id, tokenId }),
       },
       secureCookies,
@@ -63,54 +66,69 @@ export function createAuthRouter(deps: AuthDeps): Router {
     res.status(status).json(body);
   }
 
-  router.post('/register', async (req: Request, res: Response) => {
-    const parsed = registerSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res
-        .status(400)
-        .json({ error: 'Invalid input', fields: fieldErrors(parsed.error) } satisfies ApiError);
-      return;
-    }
-    const { email, password, displayName } = parsed.data;
+  const loginLimiter = createRateLimiter(RATE_LIMITS.login);
+  const loginAddressLimiter = createRateLimiter(RATE_LIMITS.loginPerAddress);
+  const registerLimiter = createRateLimiter(RATE_LIMITS.register);
+  const emailOf = (req: Request) =>
+    typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    let user: UserRecord;
-    try {
-      const passwordHash = await bcrypt.hash(password, deps.bcryptRounds);
-      user = await store.createUser({ email, displayName, passwordHash });
-    } catch (err) {
-      if (err instanceof EmailTakenError) {
+  router.post(
+    '/register',
+    rateLimit(registerLimiter, (req) => req.ip ?? ''),
+    async (req: Request, res: Response) => {
+      const parsed = registerSchema.safeParse(req.body);
+      if (!parsed.success) {
         res
-          .status(409)
-          .json({ error: err.message, fields: { email: err.message } } satisfies ApiError);
+          .status(400)
+          .json({ error: 'Invalid input', fields: fieldErrors(parsed.error) } satisfies ApiError);
         return;
       }
-      throw err;
-    }
+      const { email, password, displayName } = parsed.data;
 
-    await startSession(res, user);
-    sendUser(res, user, 201);
-  });
+      let user: UserRecord;
+      try {
+        const passwordHash = await bcrypt.hash(password, deps.bcryptRounds);
+        user = await store.createUser({ email, displayName, passwordHash });
+      } catch (err) {
+        if (err instanceof EmailTakenError) {
+          res
+            .status(409)
+            .json({ error: err.message, fields: { email: err.message } } satisfies ApiError);
+          return;
+        }
+        throw err;
+      }
 
-  router.post('/login', async (req: Request, res: Response) => {
-    const parsed = loginSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res
-        .status(400)
-        .json({ error: 'Invalid input', fields: fieldErrors(parsed.error) } satisfies ApiError);
-      return;
-    }
-    const { email, password } = parsed.data;
+      await startSession(res, user);
+      sendUser(res, user, 201);
+    },
+  );
 
-    const user = await store.findUserByEmail(email);
-    const matches = await bcrypt.compare(password, user?.passwordHash ?? dummyHash);
-    if (!user || !matches) {
-      res.status(401).json(INVALID_CREDENTIALS);
-      return;
-    }
+  router.post(
+    '/login',
+    rateLimit(loginAddressLimiter, (req) => req.ip ?? ''),
+    rateLimit(loginLimiter, (req) => `${req.ip ?? ''}|${emailOf(req)}`),
+    async (req: Request, res: Response) => {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res
+          .status(400)
+          .json({ error: 'Invalid input', fields: fieldErrors(parsed.error) } satisfies ApiError);
+        return;
+      }
+      const { email, password } = parsed.data;
 
-    await startSession(res, user);
-    sendUser(res, user);
-  });
+      const user = await store.findUserByEmail(email);
+      const matches = await bcrypt.compare(password, user?.passwordHash ?? dummyHash);
+      if (!user || !matches) {
+        res.status(401).json(INVALID_CREDENTIALS);
+        return;
+      }
+
+      await startSession(res, user);
+      sendUser(res, user);
+    },
+  );
 
   router.post('/refresh', async (req: Request, res: Response) => {
     const claims = tokens.verifyRefresh(req.cookies?.[REFRESH_COOKIE]);
@@ -143,7 +161,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
     setAuthCookies(
       res,
       {
-        access: tokens.signAccess(user.id),
+        access: tokens.signAccess(user.id, session.id),
         refresh: tokens.signRefresh({ sessionId: session.id, tokenId }),
       },
       secureCookies,
@@ -153,7 +171,10 @@ export function createAuthRouter(deps: AuthDeps): Router {
 
   router.post('/logout', async (req: Request, res: Response) => {
     const claims = tokens.verifyRefresh(req.cookies?.[REFRESH_COOKIE]);
-    if (claims) await store.deleteSession(claims.sessionId);
+    if (claims) {
+      await store.deleteSession(claims.sessionId);
+      deps.onLoggedOut?.(claims.sessionId);
+    }
     clearAuthCookies(res, secureCookies);
     res.status(204).end();
   });

@@ -25,7 +25,16 @@ export function useConnectionStatus(
       renewalTried = false;
       setStatus('connected');
     };
-    const onDisconnect = () => setStatus('disconnected');
+    const onDisconnect = (reason?: string) => {
+      // The server closes the socket when the access token expires or the session ends. Socket.IO
+      // does not connect again after this, so connect here. An expired token then gets renewed.
+      if (reason === 'io server disconnect') {
+        setStatus('connecting');
+        socket.connect();
+        return;
+      }
+      setStatus('disconnected');
+    };
     const onConnectError = (err: Error) => {
       if (err.message === SOCKET_UNAUTHORIZED && renewSession && !renewalTried) {
         renewalTried = true;

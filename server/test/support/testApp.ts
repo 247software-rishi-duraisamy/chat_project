@@ -19,6 +19,7 @@ export function createTestApp(
   options: {
     isDatabaseUp?: () => boolean;
     onProfileUpdated?: AuthDeps['onProfileUpdated'];
+    onLoggedOut?: AuthDeps['onLoggedOut'];
     notifier?: ChatNotifier;
     media?: MediaService;
   } = {},
@@ -35,6 +36,7 @@ export function createTestApp(
       bcryptRounds: 4,
       secureCookies: false,
       onProfileUpdated: options.onProfileUpdated,
+      onLoggedOut: options.onLoggedOut,
     },
     chat,
     notifier: options.notifier,

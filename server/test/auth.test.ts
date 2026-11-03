@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from '../src/auth/cookies.js';
+import { RATE_LIMITS } from '../src/rateLimit.js';
 import { createTestApp, testSecrets } from './support/testApp.js';
 
 const alice = { email: 'Alice@Example.com', password: 'correct-horse', displayName: 'Alice' };
@@ -241,6 +242,36 @@ describe('POST /api/auth/refresh', () => {
   });
 });
 
+describe('rate limits', () => {
+  it('returns 429 after too many logins for one email, and still allows other emails', async () => {
+    const { app } = createTestApp();
+    const login = (email: string) =>
+      request(app).post('/api/auth/login').send({ email, password: 'wrong-password' });
+
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
+      expect((await login('alice@example.com')).status).toBe(401);
+    }
+    const limited = await login('ALICE@example.com');
+
+    expect(limited.status).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    expect((await login('bob@example.com')).status).toBe(401);
+  });
+
+  it('returns 429 after too many sign-ups from one address', async () => {
+    const { app } = createTestApp();
+    const register = (n: number) =>
+      request(app)
+        .post('/api/auth/register')
+        .send({ ...alice, email: `user${n}@example.com` });
+
+    for (let i = 0; i < RATE_LIMITS.register.limit; i++) {
+      expect((await register(i)).status).toBe(201);
+    }
+    expect((await register(99)).status).toBe(429);
+  });
+});
+
 describe('POST /api/auth/logout', () => {
   it('ends the session and clears both cookies', async () => {
     const { app, store } = createTestApp();
@@ -259,5 +290,21 @@ describe('POST /api/auth/logout', () => {
     const { app } = createTestApp();
     const res = await request(app).post('/api/auth/logout');
     expect(res.status).toBe(204);
+  });
+
+  it('reports the ended session, so that its sockets can close', async () => {
+    const ended: string[] = [];
+    const { app, store, tokens } = createTestApp({
+      onLoggedOut: (sessionId) => void ended.push(sessionId),
+    });
+    const agent = request.agent(app);
+    const registered = await agent.post('/api/auth/register').send(alice);
+    const sessionId = store.sessions[0]!.id;
+
+    await agent.post('/api/auth/logout');
+
+    expect(ended).toEqual([sessionId]);
+    const access = cookieValue(registered, ACCESS_COOKIE);
+    expect(tokens.verifyAccessToken(access)?.sessionId).toBe(sessionId);
   });
 });

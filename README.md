@@ -51,6 +51,23 @@ To make a secret, run `node -e "console.log(require('crypto').randomBytes(48).to
 - The tokens are in httpOnly cookies: an access token (15 minutes) and a refresh token (30 days, sent only to `/api/auth`).
 - Each log-in makes a session in MongoDB. A refresh gives a new refresh token. When an old refresh token is used again, the server ends the session.
 - The Socket.IO connection needs a valid access token. The client gets new tokens and connects again when the token has expired.
+- The server closes a socket when its access token expires. The client then gets new tokens and connects again. A logout closes all sockets of that session at once.
+
+## Rate limits
+
+The server refuses requests over these limits with 429 and a `Retry-After` header. A socket event gets `{ ok: false, error }` instead.
+
+| Action                                    | Limit                                 |
+| ----------------------------------------- | ------------------------------------- |
+| Log-in, for one email from one address    | 10 in 15 minutes                      |
+| Log-in, from one address                  | 100 in 15 minutes                     |
+| Sign-up, from one address                 | 10 in 1 hour                          |
+| Upload links, for one user                | 60 in 1 minute                        |
+| `message:send`, for one user (all tabs)   | 30 in 10 seconds                      |
+| Edit, delete and react, for one user      | 30 in 10 seconds                      |
+| Typing, read and presence, for one socket | 60 in 10 seconds (extras are dropped) |
+
+Each server process counts in its own memory. Behind a proxy, set Express `trust proxy`, or all users share the address of the proxy.
 
 ## Conversations and messages
 
