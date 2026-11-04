@@ -71,11 +71,26 @@ export function Attachments({ attachments, mine }: { attachments: Attachment[]; 
   );
 }
 
+/** The largest width and height of an image in the chat, in px (18rem). */
+const IMAGE_BOX = 288;
+
+/**
+ * The size of an image in the chat: the image size, made smaller to fit in the box.
+ * @returns The width and the height in px.
+ */
+export function imageDisplaySize(width: number, height: number, box = IMAGE_BOX) {
+  const scale = Math.min(1, box / width, box / height);
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
+
 function ChatImage({ image }: { image: Attachment }) {
   const [src, onError] = useAttachmentSource(image.id);
+  // A width in px, not a percentage: the message bubble takes its width from its contents. With a
+  // percentage, the bubble takes the full image width, and the image shows at its left side.
+  const size = image.width && image.height ? imageDisplaySize(image.width, image.height) : null;
 
   return (
-    <a href={attachmentUrl(image.id)} target="_blank" rel="noopener noreferrer" className="block">
+    <a href={attachmentUrl(image.id)} target="_blank" rel="noopener noreferrer" className="inline">
       <img
         src={src}
         alt={image.fileName}
@@ -85,11 +100,13 @@ function ChatImage({ image }: { image: Attachment }) {
         height={image.height ?? undefined}
         // The known size keeps the space for the image, so that the chat does not jump when it loads.
         style={
-          image.width && image.height
-            ? { aspectRatio: `${image.width} / ${image.height}` }
+          size && image.width && image.height
+            ? { width: size.width, aspectRatio: `${image.width} / ${image.height}` }
             : undefined
         }
-        className="h-auto max-h-72 w-auto max-w-[min(18rem,100%)] rounded-xl bg-slate-100 object-cover dark:bg-slate-800"
+        className={`h-auto max-w-full rounded-xl bg-slate-100 object-cover dark:bg-slate-800 ${
+          size ? '' : 'max-h-72 w-auto max-w-72'
+        }`}
       />
     </a>
   );

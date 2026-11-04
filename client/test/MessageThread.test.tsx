@@ -187,6 +187,8 @@ describe('MessageThread', () => {
       'src',
       '/api/attachments/a1',
     );
+    // A width in px lets the bubble shrink to the image, so a sent image sits at the right side.
+    expect(screen.getByRole('img', { name: 'cat.png' })).toHaveStyle({ width: '288px' });
     const file = screen.getByRole('link', { name: /report\.pdf/ });
     expect(file).toHaveAttribute('href', '/api/attachments/a2');
     expect(file).toHaveTextContent('1.5 KB');
