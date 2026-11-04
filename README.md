@@ -157,6 +157,7 @@ All these endpoints need a login.
 
 - A direct conversation has a 📞 voice call and a 🎥 video call button. A call rings all tabs of the other person for 30 seconds. One tab answers, and the other tabs stop.
 - The browsers connect directly with WebRTC. The server only rings, passes the WebRTC data between the two tabs of the call (`call:invite`, `call:accept`, `call:decline`, `call:end`, `call:signal`) and ends the call when a tab disconnects. WebRTC encrypts the sound and the picture.
+- An incoming call plays a ringtone, and the caller hears a quiet tone until the answer. The app makes these sounds with the Web Audio API. When the page is hidden, an incoming call also shows a browser notification. Calls ring also in muted conversations.
 - Each user has at most one call. A call to a user in another call ends as "busy".
 - The history of the conversation shows each call, for example "Video call · 1:05" or "Missed voice call".
 - `GET /api/calls/ice-servers` gives the STUN and TURN servers, with a TURN key for 6 hours in the coturn "REST API" format (user `expiry:userId`, password HMAC-SHA1 with `TURN_SECRET`).

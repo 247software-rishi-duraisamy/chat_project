@@ -15,6 +15,7 @@ import {
   typingLabel,
 } from '@/chat/format';
 import { useCall } from '@/calls/useCall';
+import { useCallAlerts } from '@/calls/useCallAlerts';
 import { useChat } from '@/chat/useChat';
 import { useMutedConversations, useNotifications } from '@/chat/useNotifications';
 import { usePresence } from '@/chat/usePresence';
@@ -118,6 +119,7 @@ export function ChatShell({ user, onLogout, onUpdateProfile, renewSession }: Cha
       : (state.conversations
           .find((c) => c.id === call.conversationId)
           ?.members.find((m) => m.id === call.peerId)?.displayName ?? 'Someone');
+  useCallAlerts(call, callPeerName);
   const canCall = status === 'connected' && (call.phase === 'idle' || call.phase === 'ended');
 
   const totalUnread = state.conversations.reduce((sum, c) => sum + c.unreadCount, 0);
